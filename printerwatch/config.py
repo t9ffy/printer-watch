@@ -83,6 +83,7 @@ class Settings:
     web_enabled: bool = True
     web_host: str = "127.0.0.1"
     web_port: int = 8090
+    zabbix_server: str = ""
     tz_name: str = "Europe/Moscow"
     low_warn: float = 15.0
     low_crit: float = 5.0
@@ -120,6 +121,7 @@ class Settings:
             web_enabled=_env_bool("PRINTERWATCH_WEB", True),
             web_host=_env("PRINTERWATCH_WEB_HOST", "127.0.0.1"),
             web_port=_env_int("PRINTERWATCH_WEB_PORT", 8090),
+            zabbix_server=_env("PRINTERWATCH_ZABBIX"),
             tz_name=_env("PRINTERWATCH_TZ", "Europe/Moscow"),
             low_warn=max(1.0, _env_float("PRINTERWATCH_LOW_WARN", 15.0)),
             low_crit=max(0.0, _env_float("PRINTERWATCH_LOW_CRIT", 5.0)),

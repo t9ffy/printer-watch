@@ -7,6 +7,7 @@ import logging
 import signal
 
 from . import db, inventory, poll, web
+from . import zabbix as zabbix_push
 from .bot import Bot
 from .config import Settings
 from .notify import Notifier, TelegramClient
@@ -22,6 +23,7 @@ async def _poll_loop(
         snapshots = await poll.poll_all(settings, client=client)
         online = sum(1 for snap in snapshots if snap.online and snap.snmp_ok)
         log.info("Опрос: %s/%s онлайн", online, len(snapshots))
+        await zabbix_push.push_snapshots(settings, snapshots)
         try:
             await asyncio.wait_for(stop.wait(), timeout=settings.poll_interval)
         except TimeoutError:

@@ -191,6 +191,24 @@ Telegram bot (long polling) ──> команды /status /stock /install /thre
 Один процесс `python -m printerwatch run` содержит опросчик, диспетчер
 уведомлений, Telegram-бота и HTTP-сервер.
 
+## Zabbix-интеграция
+
+printerwatch может отправлять метрики принтеров в Zabbix через **trapper**
+(протокол zabbix-sender, чистый Python, TCP:10051):
+
+1. Задайте `PRINTERWATCH_ZABBIX=zabbix-host:10051` в env.
+2. Создайте хосты принтеров в Zabbix (items-трапперы + триггеры) из БД
+   printerwatch — готовым скриптом:
+   ```bash
+   ZABBIX_PASSWORD=... python3 deploy/zabbix_sync.py
+   ```
+3. Метрики поедут после каждого опроса:
+   `printerwatch.online`, `printerwatch.pages`, `printerwatch.toner[<цвет>]`,
+   `printerwatch.supply_low` (host = IP принтера).
+
+SNMP-хосты сети (коммутаторы, MikroTik) добавляются скриптом
+`deploy/zabbix_snmp_hosts.py` с шаблонами «Generic by SNMP» и т.п.
+
 ## Ограничения
 
 - Некоторые принтеры (HP P2055, HP M428, отдельные Kyocera) не отдают уровень
