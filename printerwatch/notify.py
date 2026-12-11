@@ -72,6 +72,7 @@ class TelegramClient:
         *,
         parse_mode: str = "HTML",
         reply_to: int | None = None,
+        thread_id: int | None = None,
     ) -> None:
         target = chat_id if chat_id is not None else None
         if target is None:
@@ -87,6 +88,8 @@ class TelegramClient:
             if reply_to:
                 params["reply_to_message_id"] = reply_to
                 reply_to = None
+            if thread_id:
+                params["message_thread_id"] = thread_id
             await self.call("sendMessage", **params)
 
 
@@ -194,9 +197,16 @@ class Notifier:
             except TimeoutError:
                 pass
 
+    def _thread_id(self) -> int | None:
+        """Тема форума для уведомлений (команда /thread), пусто = «Общий»."""
+        with db.session(self.settings) as conn:
+            value = db.get_setting(conn, "telegram_thread_id", "")
+        return int(value) if value.isdigit() else None
+
     async def dispatch_once(self) -> int:
         with db.session(self.settings) as conn:
             events = db.unsent_events(conn, limit=15)
+        thread_id = self._thread_id()
         sent = 0
         for event in events:
             if db.is_muted(event):
@@ -205,7 +215,9 @@ class Notifier:
                 continue
             try:
                 await self.client.send_message(
-                    format_event(event, self.settings), self.settings.telegram_chat_id
+                    format_event(event, self.settings),
+                    self.settings.telegram_chat_id,
+                    thread_id=thread_id,
                 )
                 with db.session(self.settings) as conn:
                     db.mark_event_sent(conn, int(event["id"]))
@@ -226,7 +238,10 @@ class Notifier:
         else:
             parse_mode = "HTML"
         await self.client.send_message(
-            text, self.settings.telegram_chat_id, parse_mode=parse_mode
+            text,
+            self.settings.telegram_chat_id,
+            parse_mode=parse_mode,
+            thread_id=self._thread_id(),
         )
 
     async def send_test(self) -> None:
@@ -235,4 +250,6 @@ class Notifier:
             f"Принтеров в базе: {report.summary(self.settings)['total']}.\n"
             "Уведомления настроены."
         )
-        await self.client.send_message(text, self.settings.telegram_chat_id)
+        await self.client.send_message(
+            text, self.settings.telegram_chat_id, thread_id=self._thread_id()
+        )

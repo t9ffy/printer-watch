@@ -33,6 +33,7 @@ HELP = """printerwatch — мониторинг принтеров
 /poll — опросить принтеры сейчас
 /mute <ip> [часов] — отключить уведомления
 /unmute <ip> — включить уведомления
+/thread — присылать уведомления в эту тему (написать в нужной теме)
 /digest — отправить сводку
 /id — показать chat_id
 /help — эта справка
@@ -96,6 +97,7 @@ class Bot:
         text = (message.get("text") or "").strip()
         chat = message.get("chat") or {}
         chat_id = chat.get("id")
+        thread_id = message.get("message_thread_id")
         if chat_id is None:
             return
         if not text:
@@ -130,21 +132,24 @@ class Bot:
         authorized = self.settings.is_authorized(chat_id)
         if not configured:
             log.info(
-                "Бот не настроен: chat_id=%s (%s), команда: %s",
+                "Бот не настроен: chat_id=%s (%s), тема=%s, команда: %s",
                 chat_id,
                 chat.get("title") or chat.get("type"),
+                thread_id,
                 text[:64],
             )
             await self.reply(
                 chat_id,
                 f"Ваш chat_id: {chat_id}\n"
                 "Пропишите его в TELEGRAM_CHAT_ID (или TELEGRAM_ADMIN_IDS) и перезапустите сервис.",
+                thread_id=thread_id,
             )
             return
         if not authorized:
             await self.reply(
                 chat_id,
                 f"Доступ запрещён. Ваш chat_id: {chat_id}",
+                thread_id=thread_id,
             )
             return
         if command == "/digest":
@@ -152,39 +157,69 @@ class Bot:
 
             try:
                 await self.client.send_message(
-                    strip_html(digest_text(self.settings)), chat_id, parse_mode=None
+                    strip_html(digest_text(self.settings)),
+                    chat_id,
+                    parse_mode=None,
+                    thread_id=thread_id,
                 )
             except TelegramError as exc:
-                await self.reply(chat_id, f"Ошибка: {exc}")
+                await self.reply(chat_id, f"Ошибка: {exc}", thread_id=thread_id)
             return
 
         try:
-            answer, monospace = await self.execute(command, rest.strip(), chat_id)
+            answer, monospace = await self.execute(
+                command, rest.strip(), chat_id, thread_id
+            )
         except (inventory.InventoryError, ValueError) as exc:
             answer, monospace = f"Ошибка: {exc}", False
         except Exception:
             log.exception("Команда %s", command)
             answer, monospace = "Внутренняя ошибка, смотрите лог сервиса.", False
         if answer:
-            await self.reply(chat_id, answer, monospace=monospace)
+            await self.reply(chat_id, answer, monospace=monospace, thread_id=thread_id)
 
-    async def reply(self, chat_id: int, text: str, monospace: bool = False) -> None:
+    async def reply(
+        self,
+        chat_id: int,
+        text: str,
+        monospace: bool = False,
+        thread_id: int | None = None,
+    ) -> None:
         """Ответить. monospace=True — таблица в <pre>, чтобы колонки ровно стояли."""
         try:
             if not monospace:
-                await self.client.send_message(text, chat_id, parse_mode=None)
+                await self.client.send_message(
+                    text, chat_id, parse_mode=None, thread_id=thread_id
+                )
                 return
             for chunk in _mono_chunks(text):
                 await self.client.send_message(
-                    f"<pre>{html.escape(chunk)}</pre>", chat_id, parse_mode="HTML"
+                    f"<pre>{html.escape(chunk)}</pre>",
+                    chat_id,
+                    parse_mode="HTML",
+                    thread_id=thread_id,
                 )
         except TelegramError as exc:
             log.warning("sendMessage: %s", exc)
 
-    async def execute(self, command: str, rest: str, chat_id: int) -> tuple[str, bool]:
+    async def execute(
+        self, command: str, rest: str, chat_id: int, thread_id: int | None = None
+    ) -> tuple[str, bool]:
         """Возвращает (текст, выводить_моноширинным)."""
         if command in ("/start", "/help"):
             return HELP + f"\nВаш chat_id: {chat_id}", False
+
+        if command == "/thread":
+            # Запомнить тему, в которую пишутся уведомления.
+            with db.session(self.settings) as conn:
+                if thread_id and thread_id != 1:
+                    db.set_setting(conn, "telegram_thread_id", str(thread_id))
+                    return (
+                        f"Принято: уведомления будут приходить в эту тему (id {thread_id}).",
+                        False,
+                    )
+                db.set_setting(conn, "telegram_thread_id", "")
+                return "Принято: уведомления будут приходить в «Общий».", False
 
         if command in ("/status", "/printers"):
             return report.status_text(self.settings), True
