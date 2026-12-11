@@ -1,0 +1,140 @@
+# Каталог расходников по ревизии Oct 2025.
+# yield_pages — ресурс, страниц (A4, 5% покрытие); для C822 и TK-1240
+# значения ориентировочные, уточните по накладным.
+# stock_qty/min_stock — остаток и порог «пора заказывать»; при первом
+# запуске импортируются в БД, дальше ведутся командами stock.
+cartridges:
+  - model: HP CE285A
+    kind: toner
+    color: black
+    yield_pages: 1600
+    stock_qty: 0
+    min_stock: 0
+  - model: HP CE505A
+    kind: toner
+    color: black
+    yield_pages: 2300
+    stock_qty: 0
+    min_stock: 0
+  - model: HP CE505X
+    kind: toner
+    color: black
+    yield_pages: 6500
+    stock_qty: 0
+    min_stock: 0
+  - model: HP CF259A
+    kind: toner
+    color: black
+    yield_pages: 3000
+    stock_qty: 0
+    min_stock: 0
+  - model: HP CF259X
+    kind: toner
+    color: black
+    yield_pages: 10000
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-1150
+    kind: toner
+    color: black
+    yield_pages: 3000
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-1170
+    kind: toner
+    color: black
+    yield_pages: 7200
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-1200
+    kind: toner
+    color: black
+    yield_pages: 3000
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-1240
+    kind: toner
+    color: black
+    yield_pages: 12000
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-5230C
+    kind: toner
+    color: cyan
+    yield_pages: 2200
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-5230M
+    kind: toner
+    color: magenta
+    yield_pages: 2200
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-5230Y
+    kind: toner
+    color: yellow
+    yield_pages: 2200
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-5230K
+    kind: toner
+    color: black
+    yield_pages: 2600
+    stock_qty: 0
+    min_stock: 0
+  - model: TK-5220C
+    kind: toner
+    color: cyan
+    yield_pages: 2200
+    stock_qty: 0
+    min_stock: 0
+    notes: "Указан в таблице ревизии; по SNMP в P5021cdw стоят TK-5230."
+  - model: TK-5220M
+    kind: toner
+    color: magenta
+    yield_pages: 2200
+    stock_qty: 0
+    min_stock: 0
+    notes: "Указан в таблице ревизии; по SNMP в P5021cdw стоят TK-5230."
+  - model: TK-5220Y
+    kind: toner
+    color: yellow
+    yield_pages: 2200
+    stock_qty: 0
+    min_stock: 0
+    notes: "Указан в таблице ревизии; по SNMP в P5021cdw стоят TK-5230."
+  - model: TK-5220K
+    kind: toner
+    color: black
+    yield_pages: 2600
+    stock_qty: 0
+    min_stock: 0
+    notes: "Указан в таблице ревизии; по SNMP в P5021cdw стоят TK-5230."
+  - model: C822 Cyan
+    kind: toner
+    color: cyan
+    yield_pages: 10000
+    stock_qty: 0
+    min_stock: 0
+    notes: "OKI C822; ресурс ориентировочный."
+  - model: C822 Magenta
+    kind: toner
+    color: magenta
+    yield_pages: 10000
+    stock_qty: 0
+    min_stock: 0
+    notes: "OKI C822; ресурс ориентировочный."
+  - model: C822 Yellow
+    kind: toner
+    color: yellow
+    yield_pages: 10000
+    stock_qty: 0
+    min_stock: 0
+    notes: "OKI C822; ресурс ориентировочный."
+  - model: C822 Black
+    kind: toner
+    color: black
+    yield_pages: 12000
+    stock_qty: 0
+    min_stock: 0
+    notes: "OKI C822; ресурс ориентировочный."

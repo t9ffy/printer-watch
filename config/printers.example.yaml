@@ -1,0 +1,14 @@
+# Пример конфига принтеров. Реальный файл — config/printers.yaml.
+# community/snmp_version можно переопределить для каждого принтера.
+printers:
+  - ip: 10.1.1.67
+    name: kyocera-m2735dn-67
+    model: KYOCERA ECOSYS M2735dn
+    location: "2 этаж, бухгалтерия"
+    community: public
+    snmp_version: 2c
+    enabled: true
+  - ip: 10.1.1.66
+    name: hp-m428fdw-66
+    model: HP LaserJet Pro MFP M428fdw
+    location: "1 этаж, ресепшн"

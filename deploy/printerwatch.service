@@ -1,0 +1,30 @@
+[Unit]
+Description=printerwatch — SNMP printer monitoring + Telegram
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=printerwatch
+Group=printerwatch
+WorkingDirectory=/opt/printerwatch
+EnvironmentFile=/etc/printerwatch/printerwatch.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/printerwatch/.venv/bin/python -m printerwatch run
+Restart=always
+RestartSec=10
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/printerwatch
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

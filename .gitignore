@@ -1,0 +1,18 @@
+# Сайтовые данные (реальный парк) — не публикуем
+config/printers.yaml
+docs/INVENTORY.md
+
+.env
+.deploy_key
+.deploy_key.pub
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+data/
+*.db
+*.db-wal
+*.db-shm
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

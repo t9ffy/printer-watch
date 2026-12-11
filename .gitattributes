@@ -1,0 +1,9 @@
+* text=auto
+*.sh text eol=lf
+*.py text
+*.html text
+*.md text
+*.yaml text
+*.toml text
+*.service text
+*.png binary

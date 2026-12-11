@@ -1,0 +1,211 @@
+# printer-watch
+
+Мониторинг сетевых принтеров с уведомлениями в Telegram и учётом расходников.
+
+Сервис опрашивает принтеры по SNMP (v2c), хранит историю в SQLite, следит за
+доступностью, уровнями тонера и событиями принтера, ведёт склад картриджей и
+отправляет уведомления в Telegram.
+
+## Возможности
+
+- автоматическое обнаружение принтеров в подсети по SNMP;
+- сетевые и USB-принтеры в одном реестре; USB учитываются вручную;
+- статус: онлайн/офлайн, печать/ожидание/прогрев, счётчик страниц;
+- уровни тонера/чернил/барабана в процентах, с порогами 15% и 5%;
+- события Printer MIB: нет бумаги, замятие, открыта крышка, мало тонера,
+  ресурс барабана, перегрев печки и т. п.;
+- уведомления в Telegram при смене состояния, с защитой от спама;
+- ежедневная сводка;
+- учёт картриджей: склад, установка, замена, история, остаток по страницам;
+- веб-страница со статусом (без внешних зависимостей);
+- CLI для разовых проверок и отчётов.
+
+## Быстрый старт (Windows/разработка)
+
+```powershell
+cd printer-watch
+python -m venv .venv
+.\.venv\Scripts\pip install -e .
+copy .env.example .env
+.\.venv\Scripts\python -m printerwatch init
+.\.venv\Scripts\python -m printerwatch discover --subnet 10.1.1.0/24
+.\.venv\Scripts\python -m printerwatch poll
+.\.venv\Scripts\python -m printerwatch status
+```
+
+`init` импортирует принтеры из `config/printers.yaml` и каталог расходников из
+`config/cartridges.yaml`. Свои принтеры описывайте по образцу
+`config/printers.example.yaml`; конфиг с реальным парком в git не попадает
+(в `.gitignore`), чтобы не публиковать внутренние данные.
+
+## Telegram
+
+1. Создайте бота у `@BotFather`, получите токен.
+2. Пропишите токен в `.env` (chat_id пока можно оставить пустым) и запустите
+   сервис.
+3. Напишите боту `/start` — он ответит вашим `chat_id`.
+4. Впишите `chat_id` и перезапустите. Итог:
+
+```ini
+TELEGRAM_BOT_TOKEN=123456:AA...
+TELEGRAM_CHAT_ID=123456789
+TELEGRAM_ADMIN_IDS=123456789
+```
+
+Проверка: `python -m printerwatch notify-test`.
+
+Без токена сервис работает, но уведомления не отправляются.
+
+## Основные команды
+
+```text
+printerwatch init                       создать БД и импортировать конфиги
+printerwatch discover --subnet ...      найти принтеры (--add — добавить в БД)
+printerwatch poll                       опросить все принтеры один раз
+printerwatch status                     текущий статус
+printerwatch printer 10.1.1.67 --location "2 этаж"   имя/место
+printerwatch pages USB-01 5500          счётчик страниц для USB
+printerwatch report --days 7            отчёт по страницам
+printerwatch events --open              открытые события
+printerwatch stock list                 склад
+printerwatch stock add TK-1150 5        приход на склад
+printerwatch install 10.1.1.67 TK-1200  установить картридж
+printerwatch replace 10.1.1.67 TK-1200  заменить картридж
+printerwatch backup data/backup.db      резервная копия SQLite
+printerwatch notify-test                тестовое сообщение
+printerwatch digest                     отправить сводку сейчас
+printerwatch run                        запустить сервис (опрос + бот + web)
+printerwatch web                        только веб-страница
+printerwatch bot                        только Telegram-бот
+```
+
+## Учёт расходников
+
+Каталог задаётся в `config/cartridges.yaml`:
+
+```yaml
+cartridges:
+  - model: TK-1150
+    kind: toner
+    color: black
+    yield_pages: 3000
+    stock_qty: 0
+    min_stock: 1
+```
+
+- `stock add` — приход; `stock remove` — списание; `stock set` — инвентаризация;
+  `stock min` — минимальный остаток для отчёта «пора заказывать».
+- Каталог из `cartridges.yaml` импортируется один раз; повторный запуск не
+  затирает остатки и ручные правки.
+- `install` ставит картридж на принтер, списывает 1 шт. со склада и запоминает
+  счётчик страниц. `--no-stock` — не списывать (например, картридж уже стоит).
+- `replace` закрывает предыдущую установку, считает напечатанные страницы,
+  ставит новый картридж.
+- Для принтеров, не отдающих уровень тонера по SNMP (часть HP), остаток
+  оценивается по `yield_pages` и счётчику страниц.
+- USB-принтеры (`connection: usb`) не опрашиваются. После
+  `printerwatch pages <имя> <страниц>` сервис запоминает базовый счётчик и
+  показывает оценку остатка по установленному картриджу.
+- При `init` из YAML создаются записи «уже установленных» картриджей без
+  списания склада. Это стартовая точка учёта; дальше замены оформляйте через
+  `replace`, чтобы считались страницы и движение склада.
+- Для USB-принтеров без сети счётчик вносится вручную (можно из Telegram:
+  `/pages USB-01 5500`); после этого оценка остатка появляется в статусе,
+  `/supplies` и на веб-странице.
+
+Установленные картриджи и остаток по страницам видны в `status`, `report` и на
+веб-странице.
+
+## Веб-страница
+
+По умолчанию `http://127.0.0.1:8090`. Включение и адрес:
+
+```ini
+PRINTERWATCH_WEB=1
+PRINTERWATCH_WEB_HOST=0.0.0.0
+PRINTERWATCH_WEB_PORT=8090
+```
+
+Страница только для чтения, без авторизации. Не публикуйте её в интернет;
+доступ ограничивайте firewall/VPN.
+
+## Развёртывание на VM (systemd)
+
+Рекомендуется отдельная VM в сети принтеров (например, 10.1.1.240).
+Нужен исходящий доступ к принтерам по UDP/161 и к `api.telegram.org:443`.
+
+```bash
+# из корня репозитория на VM
+sudo bash deploy/install.sh
+sudo nano /etc/printerwatch/printerwatch.env   # токен и chat_id
+sudo systemctl restart printerwatch
+systemctl status printerwatch
+journalctl -u printerwatch -f
+```
+
+Скрипт создаёт пользователя `printerwatch`, ставит пакет в venv, копирует
+конфиги в `/etc/printerwatch`, базу — в `/var/lib/printerwatch`, включает
+systemd-юнит. Повторный запуск обновляет код, не трогая конфиги и базу.
+
+### Новая VM на ProxMox — чек-лист
+
+- Ubuntu 22.04/24.04 LTS, 1–2 vCPU, 1 ГБ RAM, 10 ГБ диска.
+- Статический IP в сети принтеров, например `10.1.1.235/24`, шлюз `10.1.1.1`,
+  DNS `10.1.1.5`.
+- Разрешить исходящие: UDP/161 к `10.1.1.0/24`, TCP/443 к `api.telegram.org`.
+- Открыть TCP/8090 только для админской подсети (или не открывать, если
+  достаточно CLI/Telegram).
+- Проверить, что с VM виден SNMP:
+  `/opt/printerwatch/.venv/bin/python -m printerwatch discover --subnet 10.1.1.0/24`
+- Заполнить имя/место: `printerwatch printer 10.1.1.67 --name ... --location ...`
+  (или отредактировать `/etc/printerwatch/printers.yaml` **до** первого
+  `install.sh`).
+- Закрепить адреса принтеров DHCP-резервированием, иначе IP будут меняться
+  и мониторинг «потеряет» устройства.
+- Настроить бэкап файла `/var/lib/printerwatch/printerwatch.db`:
+  `/opt/printerwatch/.venv/bin/python -m printerwatch backup /backup/printerwatch-$(date +%F).db`
+  (безопасно на работающем сервисе).
+
+### Telegram: первый запуск без chat_id
+
+Можно указать только `TELEGRAM_BOT_TOKEN`, оставив `TELEGRAM_CHAT_ID` пустым.
+Бот запустится и на команду `/start` ответит вашим `chat_id`; после этого
+впишите его в env и перезапустите сервис.
+
+Пути в unit-файле: код `/opt/printerwatch`, конфиг `/etc/printerwatch`,
+данные `/var/lib/printerwatch`.
+
+## Архитектура
+
+```text
+раз в N минут
+  SNMP GET/WALK ──> SQLite ──> Telegram (события, сводка)
+                      │
+                      ├──> встроенная web-страница :8090
+                      └──> CLI-отчёты
+Telegram bot (long polling) ──> команды /status /stock /install ...
+```
+
+Один процесс `python -m printerwatch run` содержит опросчик, диспетчер
+уведомлений, Telegram-бота и HTTP-сервер.
+
+## Ограничения
+
+- Некоторые принтеры (HP P2055, HP M428, отдельные Kyocera) не отдают уровень
+  тонера по стандартному Printer MIB. Для них работает учёт по установленному
+  картриджу и счётчику страниц; при необходимости можно добавить private MIB.
+- SNMP должен быть разрешён на принтерах (обычно community `public`).
+  Поддерживаются v1/v2c; SNMP v3 пока нет.
+- Не используйте один и тот же Telegram-бот для другого polling-сервиса:
+  `getUpdates` может читать только один процесс.
+- Коды событий у Kyocera частично vendor-specific; сервис реагирует на
+  стандартные коды и не считает `powerUp`/`powerDown` проблемами.
+- Для сканирования подсети нужен доступ к UDP/161 всех адресов.
+
+## Разработка
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s tests -v
+```
+
+Лицензия: MIT (см. `LICENSE`).
