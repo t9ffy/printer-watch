@@ -417,6 +417,15 @@ def printer_installs(
     return result
 
 
+# Картриджи, которые ставятся в цветные принтеры (включая чёрный картридж
+# цветного аппарата). Список расширяемый: новые семейства добавлять сюда.
+COLOR_FAMILIES = ("C822", "TK-5230", "TK-5240", "TK-5250")
+
+
+def is_color_cartridge(model: str) -> bool:
+    return str(model).upper().startswith(COLOR_FAMILIES)
+
+
 def stock_report(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = conn.execute(
         """
@@ -427,7 +436,12 @@ def stock_report(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         FROM cartridges c ORDER BY c.model
         """
     ).fetchall()
-    return [dict(row) for row in rows]
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["group"] = "color" if is_color_cartridge(item["model"]) else "mono"
+        result.append(item)
+    return result
 
 
 def stock_moves(conn: sqlite3.Connection, limit: int = 20) -> list[sqlite3.Row]:

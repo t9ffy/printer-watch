@@ -99,6 +99,17 @@ class InventoryTests(unittest.TestCase):
             inventory.set_stock_many(self.conn, {"TK-1200": 1, "NOPE": 1})
         self.assertEqual(inventory.find_cartridge(self.conn, "TK-1200")["stock_qty"], 4)
 
+    def test_color_cartridge_groups(self) -> None:
+        self.assertTrue(inventory.is_color_cartridge("C822 Black"))
+        self.assertTrue(inventory.is_color_cartridge("tk-5230k"))
+        self.assertFalse(inventory.is_color_cartridge("TK-1150"))
+        self.assertFalse(inventory.is_color_cartridge("HP CF259A"))
+        report = inventory.stock_report(self.conn)
+        groups = {row["model"]: row["group"] for row in report}
+        self.assertEqual(groups["TK-1200"], "mono")
+        report_models = {row["model"] for row in report}
+        self.assertNotIn("TK-5220C", report_models)
+
 
 class EventTests(unittest.TestCase):
     def setUp(self) -> None:

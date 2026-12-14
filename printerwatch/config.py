@@ -85,6 +85,8 @@ class Settings:
     web_port: int = 8090
     web_edit_token: str = ""
     zabbix_server: str = ""
+    replace_jump: float = 25.0
+    auto_stock: bool = True
     tz_name: str = "Europe/Moscow"
     low_warn: float = 15.0
     low_crit: float = 5.0
@@ -124,6 +126,8 @@ class Settings:
             web_port=_env_int("PRINTERWATCH_WEB_PORT", 8090),
             web_edit_token=_env("PRINTERWATCH_WEB_EDIT_TOKEN"),
             zabbix_server=_env("PRINTERWATCH_ZABBIX"),
+            replace_jump=max(5.0, _env_float("PRINTERWATCH_REPLACE_JUMP", 25.0)),
+            auto_stock=_env_bool("PRINTERWATCH_AUTO_STOCK", True),
             tz_name=_env("PRINTERWATCH_TZ", "Europe/Moscow"),
             low_warn=max(1.0, _env_float("PRINTERWATCH_LOW_WARN", 15.0)),
             low_crit=max(0.0, _env_float("PRINTERWATCH_LOW_CRIT", 5.0)),

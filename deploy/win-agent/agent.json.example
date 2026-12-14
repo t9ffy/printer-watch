@@ -1,0 +1,11 @@
+{
+  "server": "http://10.1.1.235:8090",
+  "token": "",
+  "queues": {
+    "HP LaserJet P2035": "USB-01"
+  },
+  "base": {
+    "USB-01": 0
+  },
+  "status_interval": 5
+}

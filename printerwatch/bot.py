@@ -9,7 +9,7 @@ import shlex
 from datetime import timedelta
 from typing import Any
 
-from . import db, inventory, poll, report
+from . import db, ingest, inventory, poll, report
 from .config import Settings
 from .notify import TelegramClient, TelegramError
 
@@ -246,31 +246,7 @@ class Bot:
                 printer = db.get_printer(conn, args[0])
                 if not printer:
                     return f"Принтер «{args[0]}» не найден", False
-                status = (
-                    "USB (вручную)"
-                    if printer["connection"] == "usb"
-                    else "Счётчик обновлён вручную"
-                )
-                db.insert_snapshot(
-                    conn,
-                    printer_id=int(printer["id"]),
-                    online=1,
-                    snmp_ok=0,
-                    status=status,
-                    status_code=None,
-                    page_count=int(args[1]),
-                    sys_descr="",
-                    sys_uptime=None,
-                    supplies_json="[]",
-                    alerts_json="[]",
-                )
-                with conn:
-                    conn.execute(
-                        "UPDATE installs SET pages_at_install=? "
-                        "WHERE printer_id=? AND removed_at IS NULL "
-                        "AND pages_at_install IS NULL",
-                        (int(args[1]), int(printer["id"])),
-                    )
+                ingest.set_pages(conn, printer, int(args[1]))
             return f"{printer['name']}: счётчик страниц = {args[1]}", False
 
         if command == "/report":

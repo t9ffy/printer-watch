@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import db, inventory, report
+from . import db, ingest, inventory, report
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -71,9 +71,14 @@ def payload(settings: Settings) -> dict[str, Any]:
                     "installs": installs,
                 }
             )
-        events = [dict(row) for row in db.list_events(conn, limit=12, only_open=True)]
-        if not events:
-            events = [dict(row) for row in db.list_events(conn, limit=8)]
+        merged: dict[int, dict] = {}
+        for row in db.list_events(conn, limit=150):
+            ev = dict(row)
+            merged[ev["id"]] = ev
+        for row in db.list_events(conn, limit=100, only_open=True):
+            ev = dict(row)
+            merged.setdefault(ev["id"], ev)
+        events = sorted(merged.values(), key=lambda e: (e["ts"] or ""), reverse=True)
         stock = inventory.stock_report(conn)
     return {
         "generated_at": db.utc_now_iso(),
@@ -122,9 +127,38 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
-        if path != "/api/stock":
-            self._send(404, b"not found", "text/plain; charset=utf-8")
+        if path == "/api/stock":
+            self._post_stock()
             return
+        if path == "/api/ingest":
+            self._post_ingest()
+            return
+        self._send(404, b"not found", "text/plain; charset=utf-8")
+
+    def _post_ingest(self) -> None:
+        """Отчёты агентов USB-принтеров (issue #3)."""
+        if not self._can_edit():
+            self._send_json(403, {"error": "forbidden"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 256_000:
+            self._send_json(400, {"error": "bad content length"})
+            return
+        try:
+            data = json.loads(self.rfile.read(length))
+            reports = data.get("reports")
+            if not isinstance(reports, list) or not reports or len(reports) > 200:
+                raise ValueError("reports должен быть непустым списком")
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        result = ingest.ingest_reports(self.settings, reports)
+        self._send_json(200, result)
+
+    def _post_stock(self) -> None:
         if not self._can_edit():
             self._send_json(403, {"error": "forbidden"})
             return

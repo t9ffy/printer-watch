@@ -290,6 +290,122 @@ def _supply_events(
     # старые открытые события не должны висеть вечно.
     db.resolve_prefix(conn, f"supply:{printer_id}:", keep=active)
 
+    # Резкий скачок уровня вверх = замена/заправка картриджа.
+    for supply, prev_pct in detect_replacements(snap, prev_map, settings):
+        register_replacement(
+            conn, settings, printer_id, supply, prev_pct, snap.page_count, name
+        )
+
+
+def detect_replacements(
+    snap: Snapshot, prev_map: dict[str, dict[str, Any]], settings: Settings
+) -> list[tuple[Supply, float]]:
+    """Расходники, чей уровень резко вырос с прошлого опроса."""
+    found: list[tuple[Supply, float]] = []
+    for supply in snap.supplies:
+        if supply.kind not in WATCHED_KINDS or supply.percent is None:
+            continue
+        prev = prev_map.get(supply.idx)
+        if not prev or prev.get("percent") is None:
+            continue
+        try:
+            prev_pct = float(prev["percent"])
+        except (TypeError, ValueError):
+            continue
+        if supply.percent - prev_pct >= settings.replace_jump:
+            found.append((supply, prev_pct))
+    return found
+
+
+def register_replacement(
+    conn: Any,
+    settings: Settings,
+    printer_id: int,
+    supply: Supply,
+    prev_pct: float,
+    page_count: int | None,
+    name: str,
+    ts: str | None = None,
+) -> bool:
+    """Зафиксировать замену картриджа: закрыть старую установку, открыть новую.
+
+    При settings.auto_stock списывает 1 шт. со склада модели (организациям,
+    где картриджи заправляют, следует выключить PRINTERWATCH_AUTO_STOCK —
+    тогда в событии будет только подсказка про /stock remove; см. issue #9).
+    """
+    color = supply.color or "black"
+    model = (supply.description or "").strip()
+    now = ts or db.utc_now_iso()
+    stock_note = ""
+    with conn:
+        cur = conn.execute(
+            "UPDATE installs SET removed_at=?, pages_at_remove=? "
+            "WHERE printer_id=? AND color=? AND removed_at IS NULL",
+            (now, page_count, printer_id, color),
+        )
+        closed = cur.rowcount
+        cartridge_id = None
+        if model:
+            row = conn.execute(
+                "SELECT id FROM cartridges WHERE model=? COLLATE NOCASE", (model,)
+            ).fetchone()
+            if row:
+                cartridge_id = row["id"]
+        install_cur = conn.execute(
+            "INSERT INTO installs(printer_id, cartridge_id, model, color, "
+            "installed_at, pages_at_install, notes) VALUES(?,?,?,?,?,?,?)",
+            (
+                printer_id,
+                cartridge_id,
+                model or "неизвестная модель",
+                color,
+                now,
+                page_count,
+                f"авто: уровень {prev_pct:.0f}% → {supply.percent:.0f}%",
+            ),
+        )
+        install_id = int(install_cur.lastrowid or 0)
+        if settings.auto_stock and cartridge_id is not None:
+            changed = conn.execute(
+                "UPDATE cartridges SET stock_qty=stock_qty-1, updated_at=? "
+                "WHERE id=? AND stock_qty > 0",
+                (now, cartridge_id),
+            )
+            if changed.rowcount:
+                left = conn.execute(
+                    "SELECT stock_qty FROM cartridges WHERE id=?", (cartridge_id,)
+                ).fetchone()["stock_qty"]
+                conn.execute(
+                    "INSERT INTO stock_moves(cartridge_id, ts, qty, reason, "
+                    "printer_id, install_id, note) VALUES(?, ?, -1, 'replace', ?, ?, ?)",
+                    (
+                        cartridge_id,
+                        now,
+                        printer_id,
+                        install_id or None,
+                        f"авто: замена в {name}",
+                    ),
+                )
+                stock_note = f" Списано со склада, остаток {left} шт."
+            else:
+                stock_note = " На складе не было остатка — сверьте учёт."
+    pages_text = page_count if page_count is not None else "—"
+    if not settings.auto_stock:
+        stock_note = f" Если взят со склада: /stock remove {model} 1" if model else ""
+    db.add_event(
+        conn,
+        printer_id=printer_id,
+        type_="cartridge_replaced",
+        severity="info",
+        message=(
+            f"{name}: зафиксирована замена/заправка — {model or 'картридж'} "
+            f"(уровень {prev_pct:.0f}% → {supply.percent:.0f}%), "
+            f"базовый счётчик {pages_text} стр.{stock_note}"
+        ),
+        meta={"model": model, "prev_percent": prev_pct, "percent": supply.percent},
+    )
+    return bool(closed)
+
 
 def _alert_events(conn: Any, printer_id: int, snap: Snapshot, name: str) -> None:
     active: set[str] = set()
