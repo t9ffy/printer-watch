@@ -81,6 +81,24 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(inventory.InventoryError):
             inventory.replace(self.conn, self.printer, "TK-1200")
 
+    def test_set_stock_many_atomic(self) -> None:
+        inventory.ensure_cartridge(
+            self.conn, "TK-1150", color="black", yield_pages=3000
+        )
+        updated = inventory.set_stock_many(
+            self.conn, {"TK-1200": 4, "TK-1150": 2}, note="test"
+        )
+        self.assertEqual(len(updated), 2)
+        self.assertEqual(inventory.find_cartridge(self.conn, "TK-1200")["stock_qty"], 4)
+        self.assertEqual(inventory.find_cartridge(self.conn, "TK-1150")["stock_qty"], 2)
+        moves = self.conn.execute("SELECT COUNT(*) c FROM stock_moves").fetchone()["c"]
+        self.assertEqual(moves, 2)
+
+        # Неизвестная модель откатывает всю пачку
+        with self.assertRaises(inventory.InventoryError):
+            inventory.set_stock_many(self.conn, {"TK-1200": 1, "NOPE": 1})
+        self.assertEqual(inventory.find_cartridge(self.conn, "TK-1200")["stock_qty"], 4)
+
 
 class EventTests(unittest.TestCase):
     def setUp(self) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hmac
+import ipaddress
 import json
 import logging
 import threading
@@ -104,6 +106,54 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, b'{"ok":true}', "application/json")
         else:
             self._send(404, b"not found", "text/plain; charset=utf-8")
+
+    def _can_edit(self) -> bool:
+        """Правки: токен из env (если задан) + запрос из приватной сети."""
+        token = self.settings.web_edit_token
+        if token:
+            supplied = self.headers.get("X-Edit-Token", "")
+            if not hmac.compare_digest(supplied, token):
+                return False
+        try:
+            address = ipaddress.ip_address(self.client_address[0])
+        except ValueError:
+            return False
+        return address.is_private or address.is_loopback
+
+    def do_POST(self) -> None:
+        path = urlsplit(self.path).path
+        if path != "/api/stock":
+            self._send(404, b"not found", "text/plain; charset=utf-8")
+            return
+        if not self._can_edit():
+            self._send_json(403, {"error": "forbidden"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 64_000:
+            self._send_json(400, {"error": "bad content length"})
+            return
+        try:
+            data = json.loads(self.rfile.read(length))
+            items = data.get("items")
+            if not isinstance(items, dict) or not items or len(items) > 200:
+                raise ValueError("items должен быть непустым объектом")
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        try:
+            with db.session(self.settings) as conn:
+                inventory.set_stock_many(conn, items, note="веб-страница")
+        except inventory.InventoryError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        self._send_json(200, {"ok": True})
+
+    def _send_json(self, code: int, data: dict[str, Any]) -> None:
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self._send(code, body, "application/json; charset=utf-8")
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)

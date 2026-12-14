@@ -147,6 +147,40 @@ def set_stock(
     return find_cartridge(conn, model)  # type: ignore[return-value]
 
 
+def set_stock_many(
+    conn: sqlite3.Connection, quantities: dict[str, int], note: str = "веб-страница"
+) -> list[sqlite3.Row]:
+    """Атомарно выставить остатки по нескольким моделям (страница склада)."""
+    if not quantities:
+        return []
+    now = db.utc_now_iso()
+    with conn:
+        for model, qty in quantities.items():
+            if isinstance(qty, bool) or not isinstance(qty, int) or qty < 0:
+                raise InventoryError(f"Некорректный остаток для {model}: {qty}")
+            cartridge = find_cartridge(conn, model)
+            if not cartridge:
+                raise InventoryError(f"Картридж {model} не найден в каталоге")
+            delta = qty - int(cartridge["stock_qty"])
+            if delta == 0:
+                continue
+            conn.execute(
+                "UPDATE cartridges SET stock_qty=?, updated_at=? WHERE id=?",
+                (qty, now, cartridge["id"]),
+            )
+            conn.execute(
+                "INSERT INTO stock_moves(cartridge_id, ts, qty, reason, note) "
+                "VALUES(?, ?, ?, 'inventory', ?)",
+                (cartridge["id"], now, delta, note),
+            )
+    updated: list[sqlite3.Row] = []
+    for model in quantities:
+        row = find_cartridge(conn, model)
+        if row:
+            updated.append(row)
+    return updated
+
+
 def current_pages(conn: sqlite3.Connection, printer_id: int) -> int | None:
     snapshot = db.latest_snapshot(conn, printer_id)
     if snapshot and snapshot["page_count"] is not None:
