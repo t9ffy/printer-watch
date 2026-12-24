@@ -6,10 +6,11 @@ import asyncio
 import json
 import logging
 import socket
+from collections.abc import Iterable
 from typing import Any
 
+from . import db
 from .config import Settings
-from .snmp import Snapshot
 
 log = logging.getLogger(__name__)
 
@@ -17,6 +18,33 @@ PROTOCOL = b"ZBXD\x01"
 DEFAULT_PORT = 10051
 
 WATCHED_KINDS = ("toner", "ink", "drum", "developer")
+SUMMARY_HOST = "printerwatch"
+
+# Числовой статус printerwatch.status для Zabbix.
+STATUS_OFFLINE = 0
+STATUS_OK = 1
+STATUS_PRINTING = 2
+STATUS_WARNING = 3
+STATUS_ERROR = 4
+STATUS_MEANING = {
+    STATUS_OFFLINE: "недоступен",
+    STATUS_OK: "в норме",
+    STATUS_PRINTING: "печать",
+    STATUS_WARNING: "предупреждение/нет SNMP",
+    STATUS_ERROR: "ошибка",
+}
+
+_USB_ERROR_WORDS = (
+    "ошибка",
+    "замят",
+    "нет бумаги",
+    "проблема",
+    "переполнен",
+    "ручная подача",
+    "недоступен",
+)
+_USB_WARN_WORDS = ("мало тонера", "нет тонера", "приостановлена", "автоном", "состояние:")
+_USB_PRINT_WORDS = ("печать", "занят", "обработка", "прогрев")
 
 
 class ZabbixSendError(RuntimeError):
@@ -78,43 +106,188 @@ def send_items(server: str, items: list[dict[str, Any]], timeout: float = 4.0) -
     return str(result.get("info", ""))
 
 
-def items_from_snapshots(
-    snapshots: list[Snapshot], settings: Settings
-) -> list[dict[str, Any]]:
-    """Метрики из результатов опроса: онлайн, счётчик, тонер по цветам."""
-    metrics: dict[tuple[str, str], str] = {}
-    for snap in snapshots:
-        host = snap.ip
-        online = 1 if (snap.online and snap.snmp_ok) else 0
-        metrics[(host, "printerwatch.online")] = str(online)
-        if snap.page_count is not None:
-            metrics[(host, "printerwatch.pages")] = str(snap.page_count)
-        low = 0
-        for supply in snap.supplies:
-            if supply.percent is None or supply.kind not in WATCHED_KINDS:
-                continue
-            color = supply.color or "unknown"
-            metrics[(host, f"printerwatch.toner[{color}]")] = str(supply.percent)
-            if supply.percent <= settings.low_warn:
-                low = 1
-        if any(
-            s.percent is not None and s.kind in WATCHED_KINDS for s in snap.supplies
-        ):
-            metrics[(host, "printerwatch.supply_low")] = str(low)
+def normalize_toner_color(color: str | None, single_main: bool) -> str:
+    """Цвет ключа toner[...]: пустой цвет у одиночного тонера = black."""
+    value = (color or "").strip().lower()
+    if value:
+        return value
+    return "black" if single_main else "unknown"
+
+
+def toner_metrics(supplies: Iterable[Any]) -> dict[str, float]:
+    """Проценты по расходникам: {цвет: процент} для watched-видов."""
+    rows = [s for s in supplies if s["kind"] in WATCHED_KINDS and s["percent"] is not None]
+    main = [s for s in rows if s["kind"] in ("toner", "ink")]
+    result: dict[str, float] = {}
+    for row in rows:
+        color = normalize_toner_color(row["color"], len(main) <= 1)
+        result[color] = float(row["percent"])
+    return result
+
+
+def _json_list(value: str | None) -> list[Any]:
+    try:
+        data = json.loads(value or "[]")
+    except (json.JSONDecodeError, TypeError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def snapshot_status_code(
+    *, is_usb: bool, online: bool, snmp_ok: bool, status: str, alerts: list[Any]
+) -> int:
+    """Свести состояние принтера к числовому коду printerwatch.status."""
+    if not online:
+        return STATUS_OFFLINE
+    if is_usb:
+        text = (status or "").strip().lower()
+        if any(word in text for word in _USB_ERROR_WORDS):
+            return STATUS_ERROR
+        if any(word in text for word in _USB_WARN_WORDS):
+            return STATUS_WARNING
+        if any(word in text for word in _USB_PRINT_WORDS):
+            return STATUS_PRINTING
+        return STATUS_OK
+    if not snmp_ok:
+        return STATUS_WARNING
+    severities = {str(a.get("severity")) for a in alerts if isinstance(a, dict)}
+    if "critical" in severities:
+        return STATUS_ERROR
+    if "warning" in severities or status == "Предупреждение":
+        return STATUS_WARNING
+    if status == "Печать":
+        return STATUS_PRINTING
+    return STATUS_OK
+
+
+def _unix_ts(value: str | None) -> int | None:
+    parsed = db.parse_iso(value)
+    return int(parsed.timestamp()) if parsed else None
+
+
+def printer_metrics(
+    printer: Any,
+    snap: Any,
+    supplies: list[Any],
+    settings: Settings,
+) -> list[tuple[str, str, str]]:
+    """Метрики одного принтера: список (host, key, value)."""
+    if snap is None:
+        return []
+    host = str(printer["ip"])
+    is_usb = printer["connection"] == "usb"
+    online = bool(snap["online"]) and (is_usb or bool(snap["snmp_ok"]))
+    alerts = _json_list(snap["alerts_json"])
+    status_code = snapshot_status_code(
+        is_usb=is_usb,
+        online=bool(snap["online"]),
+        snmp_ok=bool(snap["snmp_ok"]),
+        status=str(snap["status"] or ""),
+        alerts=alerts,
+    )
+    metrics: list[tuple[str, str, str]] = [
+        (host, "printerwatch.online", "1" if online else "0"),
+        (host, "printerwatch.status", str(status_code)),
+    ]
+    if snap["page_count"] is not None:
+        metrics.append((host, "printerwatch.pages", str(int(snap["page_count"]))))
+    if not is_usb:
+        if snap["sys_uptime"] is not None:
+            # sysUpTime — сотые доли секунды (RFC 3805/1213).
+            uptime = max(0, int(snap["sys_uptime"]) // 100)
+            metrics.append((host, "printerwatch.uptime", str(uptime)))
+        metrics.append((host, "printerwatch.alerts", str(len(alerts))))
+    ts = _unix_ts(snap["ts"])
+    if ts is not None:
+        metrics.append((host, "printerwatch.last_poll", str(ts)))
+    toners = toner_metrics(supplies)
+    for color, percent in sorted(toners.items()):
+        metrics.append((host, f"printerwatch.toner[{color}]", str(percent)))
+    if toners:
+        low = 1 if any(p <= settings.low_warn for p in toners.values()) else 0
+        metrics.append((host, "printerwatch.supply_low", str(low)))
+    return metrics
+
+
+def summary_metrics(conn: Any, settings: Settings) -> list[tuple[str, str, str]]:
+    """Сводные метрики на хост SUMMARY_HOST."""
+    printers = db.list_printers(conn)
+    latest = db.latest_snapshots(conn)
+    network_ids = {
+        int(p["id"]) for p in printers if p["connection"] != "usb"
+    }
+    online = sum(
+        1
+        for pid, snap in latest.items()
+        if pid in network_ids and snap["online"] and snap["snmp_ok"]
+    )
+    low_supplies = conn.execute(
+        "SELECT COUNT(*) AS c FROM supplies_current "
+        "WHERE percent IS NOT NULL AND percent <= ? "
+        "AND kind IN ('toner','ink','drum','developer')",
+        (settings.low_warn,),
+    ).fetchone()["c"]
+    events_open = db.count_open_events(conn)
+    stock_low = conn.execute(
+        "SELECT COUNT(*) AS c FROM cartridges WHERE min_stock > 0 AND stock_qty <= min_stock"
+    ).fetchone()["c"]
     return [
-        {"host": host, "key": key, "value": value}
-        for (host, key), value in metrics.items()
+        (SUMMARY_HOST, "printerwatch.printers_total", str(len(printers))),
+        (SUMMARY_HOST, "printerwatch.printers_online", str(online)),
+        (SUMMARY_HOST, "printerwatch.low_supplies", str(int(low_supplies))),
+        (SUMMARY_HOST, "printerwatch.events_open", str(int(events_open))),
+        (SUMMARY_HOST, "printerwatch.stock_low", str(int(stock_low))),
     ]
 
 
-async def push_snapshots(settings: Settings, snapshots: list[Snapshot]) -> None:
-    """Отправить результаты опроса в Zabbix (если PRINTERWATCH_ZABBIX задан)."""
+def build_items(conn: Any, settings: Settings) -> list[dict[str, Any]]:
+    """Собрать все метрики (принтеры + сводка) из текущего состояния БД."""
+    printers = db.list_printers(conn)
+    latest = db.latest_snapshots(conn)
+    rows: list[tuple[str, str, str]] = []
+    for printer in printers:
+        pid = int(printer["id"])
+        rows.extend(
+            printer_metrics(
+                printer,
+                latest.get(pid),
+                db.current_supplies(conn, pid),
+                settings,
+            )
+        )
+    rows.extend(summary_metrics(conn, settings))
+    return [
+        {"host": host, "key": key, "value": value} for host, key, value in rows
+    ]
+
+
+def collect_items(settings: Settings) -> list[dict[str, Any]]:
+    with db.session(settings) as conn:
+        return build_items(conn, settings)
+
+
+def push_status_blocking(settings: Settings) -> None:
+    """Синхронная отправка (для HTTP-потока веб-сервера)."""
     if not settings.zabbix_server:
         return
-    items = items_from_snapshots(snapshots, settings)
-    if not items:
+    try:
+        items = collect_items(settings)
+        if not items:
+            return
+        info = send_items(settings.zabbix_server, items)
+        log.info("Zabbix: отправлено %s метрик (%s)", len(items), info)
+    except Exception as exc:  # noqa: BLE001 — Zabbix недоступен не должен ронять сервис
+        log.warning("Zabbix: не удалось отправить метрики: %s", exc)
+
+
+async def push_status(settings: Settings) -> None:
+    """Асинхронная отправка после опроса/приёма данных."""
+    if not settings.zabbix_server:
         return
     try:
+        items = await asyncio.to_thread(collect_items, settings)
+        if not items:
+            return
         info = await asyncio.to_thread(send_items, settings.zabbix_server, items)
         log.info("Zabbix: отправлено %s метрик (%s)", len(items), info)
     except Exception as exc:  # noqa: BLE001 — Zabbix недоступен не должен ронять опрос

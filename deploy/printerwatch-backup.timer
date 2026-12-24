@@ -1,0 +1,11 @@
+[Unit]
+Description=Ежедневный бэкап printerwatch и Zabbix (03:00)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=printerwatch-backup.service
+
+[Install]
+WantedBy=timers.target

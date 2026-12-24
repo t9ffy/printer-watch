@@ -3,9 +3,12 @@ services:
     build: .
     image: printerwatch:latest
     restart: unless-stopped
+    # env_file обязателен: без .env `docker compose` не стартует.
+    # Скопируйте .env.example в .env и заполните секреты (Telegram и т.п.).
     env_file:
       - .env
     environment:
+      # Абсолютные пути внутри контейнера перекрывают относительные из .env.
       PRINTERWATCH_DB: /data/printerwatch.db
       PRINTERWATCH_PRINTERS: /config/printers.yaml
       PRINTERWATCH_CARTRIDGES: /config/cartridges.yaml
@@ -16,8 +19,15 @@ services:
       # веб-страница только для localhost/прокси; наружу не публикуем
       - "127.0.0.1:8090:8090"
     volumes:
+      # config только для чтения; printers.yaml может отсутствовать — init это переживёт
       - ./config:/config:ro
       - printerwatch-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import http.client, os; c = http.client.HTTPConnection('127.0.0.1', int(os.environ.get('PRINTERWATCH_WEB_PORT') or '8090'), timeout=3); c.request('GET', '/healthz'); raise SystemExit(0 if c.getresponse().status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
 
 volumes:
   printerwatch-data:

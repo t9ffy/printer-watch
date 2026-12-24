@@ -9,7 +9,7 @@
 - `config/` — примеры конфигов (`printers.example.yaml`, `cartridges.yaml`); реальный парк не в git.
 - `tests/` — pytest-тесты (SNMP/Telegram замоканы).
 - `deploy/` — Docker/systemd/примеры переменных окружения.
-- `README.md` и `README.en.md` — русская и английская документация, держать синхронно.
+- `README.md` — основная документация на английском; `README.ru.md` — русская версия для внутреннего использования, держать синхронно.
 - Ветка `main`, remote `origin` — GitHub.
 
 ## Команды (PowerShell)

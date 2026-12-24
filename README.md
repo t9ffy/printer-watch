@@ -1,34 +1,36 @@
 # printer-watch
 
-Мониторинг сетевых принтеров с уведомлениями в Telegram и учётом расходников.
+Network printer monitoring with Telegram notifications and consumables inventory.
 
-English version: [README.en.md](README.en.md).
+Russian version: [README.ru.md](README.ru.md).
 
-Сервис опрашивает принтеры по SNMP (v1/v2c/v3), хранит историю в SQLite, следит за
-доступностью, уровнями тонера и событиями принтера, ведёт склад картриджей и
-отправляет уведомления в Telegram.
+The service polls printers over SNMP (v1/v2c/v3), keeps history in SQLite,
+tracks availability, toner levels and printer alerts, manages cartridge stock
+and sends notifications to Telegram.
 
-## Возможности
+## Features
 
-- автоматическое обнаружение принтеров в подсети по SNMP;
-- сетевые и USB-принтеры в одном реестре; для USB есть Windows-агент
-  (счётчик страниц и статусы через `/api/ingest`);
-- статус: онлайн/офлайн, печать/ожидание/прогрев, счётчик страниц;
-- уровни тонера/чернил/барабана в процентах, с порогами 15% и 5%;
-- для HP, не отдающих уровень по стандартному MIB, процент берётся со
-  встроенного веб-сервера принтера (LEDM `ConsumableConfigDyn.xml` у новых
-  моделей и старая EWS `supply_status.htm` у P2055/P2035);
-- события Printer MIB: нет бумаги, замятие, открыта крышка, мало тонера,
-  ресурс барабана, перегрев печки и т. п.;
-- уведомления в Telegram при смене состояния, с защитой от спама;
-- поддержка форумов с темами: бот отвечает в тему команды, а уведомления
-  шлёт в тему, выбранную командой `/thread`;
-- ежедневная сводка;
-- учёт картриджей: склад, установка, замена, история, остаток по страницам;
-- веб-страница со статусом (без внешних зависимостей);
-- CLI для разовых проверок и отчётов.
+- automatic discovery of printers in a subnet via SNMP;
+- network and USB printers in a single registry; a Windows agent covers USB
+  printers (page counter and statuses via `/api/ingest`);
+- status: online/offline, printing/idle/warming up, page counter;
+- toner/ink/drum levels in percent with 15% and 5% thresholds;
+- for HP models that do not expose levels via the standard MIB, percentages are
+  taken from the printer's built-in web server (LEDM
+  `ConsumableConfigDyn.xml` on newer models, legacy EWS `supply_status.htm` on
+  P2055/P2035);
+- Printer MIB alerts: paper out, jam, cover open, toner low, drum life, fuser
+  overheat, etc.;
+- Telegram notifications on state changes with anti-spam protection;
+- Telegram forum support: the bot replies to the command's thread, while alerts
+  go to the thread selected with `/thread`;
+- daily digest;
+- cartridge inventory: stock, install, replace, history, page-based estimates;
+- built-in web page (no external dependencies);
+- export of printer metrics to Zabbix (trapper protocol, TCP/10051);
+- CLI for one-off checks and reports.
 
-## Быстрый старт (Windows/разработка)
+## Quick start (Windows/development)
 
 ```powershell
 cd printer-watch
@@ -41,18 +43,18 @@ copy .env.example .env
 .\.venv\Scripts\python -m printerwatch status
 ```
 
-`init` импортирует принтеры из `config/printers.yaml` и каталог расходников из
-`config/cartridges.yaml`. Свои принтеры описывайте по образцу
-`config/printers.example.yaml`; конфиг с реальным парком в git не попадает
-(в `.gitignore`), чтобы не публиковать внутренние данные.
+`init` imports printers from `config/printers.yaml` and the consumables catalog
+from `config/cartridges.yaml`. Describe your printers following
+`config/printers.example.yaml`; the real fleet config is git-ignored to keep
+internal data private.
 
 ## Telegram
 
-1. Создайте бота у `@BotFather`, получите токен.
-2. Пропишите токен в `.env` (chat_id пока можно оставить пустым) и запустите
-   сервис.
-3. Напишите боту `/start` — он ответит вашим `chat_id`.
-4. Впишите `chat_id` и перезапустите. Итог:
+1. Create a bot via `@BotFather` and get its token.
+2. Put the token into `.env` (`chat_id` may stay empty for now) and start the
+   service.
+3. Send `/start` to the bot — it will reply with your `chat_id`.
+4. Put `chat_id` into `.env` and restart. Result:
 
 ```ini
 TELEGRAM_BOT_TOKEN=123456:AA...
@@ -60,36 +62,36 @@ TELEGRAM_CHAT_ID=123456789
 TELEGRAM_ADMIN_IDS=123456789
 ```
 
-Проверка: `python -m printerwatch notify-test`.
+Check: `python -m printerwatch notify-test`.
 
-Без токена сервис работает, но уведомления не отправляются.
+Without a token the service still runs, but does not send notifications.
 
-## Основные команды
+## Main commands
 
 ```text
-printerwatch init                       создать БД и импортировать конфиги
-printerwatch discover --subnet ...      найти принтеры (--add — добавить в БД)
-printerwatch poll                       опросить все принтеры один раз
-printerwatch status                     текущий статус
-printerwatch printer 10.1.1.67 --location "2 этаж"   имя/место
-printerwatch pages USB-01 5500          счётчик страниц для USB
-printerwatch report --days 7            отчёт по страницам
-printerwatch events --open              открытые события
-printerwatch stock list                 склад
-printerwatch stock add TK-1150 5        приход на склад
-printerwatch install 10.1.1.67 TK-1200  установить картридж
-printerwatch replace 10.1.1.67 TK-1200  заменить картридж
-printerwatch backup data/backup.db      резервная копия SQLite
-printerwatch notify-test                тестовое сообщение
-printerwatch digest                     отправить сводку сейчас
-printerwatch run                        запустить сервис (опрос + бот + web)
-printerwatch web                        только веб-страница
-printerwatch bot                        только Telegram-бот
+printerwatch init                       create DB and import configs
+printerwatch discover --subnet ...      find printers (--add — add to DB)
+printerwatch poll                       poll all printers once
+printerwatch status                     current status
+printerwatch printer 10.1.1.67 --location "2nd floor"   name/location
+printerwatch pages USB-01 5500          page counter for a USB printer
+printerwatch report --days 7            page report
+printerwatch events --open              open events
+printerwatch stock list                 stock
+printerwatch stock add TK-1150 5        add to stock
+printerwatch install 10.1.1.67 TK-1200  install a cartridge
+printerwatch replace 10.1.1.67 TK-1200  replace a cartridge
+printerwatch backup data/backup.db      SQLite backup
+printerwatch notify-test                test message
+printerwatch digest                     send the digest now
+printerwatch run                        run the service (polling + bot + web)
+printerwatch web                        web page only
+printerwatch bot                        Telegram bot only
 ```
 
-## Учёт расходников
+## Consumables inventory
 
-Каталог задаётся в `config/cartridges.yaml`:
+The catalog lives in `config/cartridges.yaml`:
 
 ```yaml
 cartridges:
@@ -101,38 +103,39 @@ cartridges:
     min_stock: 1
 ```
 
-- `stock add` — приход; `stock remove` — списание; `stock set` — инвентаризация;
-  `stock min` — минимальный остаток для отчёта «пора заказывать».
-- Каталог из `cartridges.yaml` импортируется один раз; повторный запуск не
-  затирает остатки и ручные правки.
-- `install` ставит картридж на принтер, списывает 1 шт. со склада и запоминает
-  счётчик страниц. `--no-stock` — не списывать (например, картридж уже стоит).
-- `replace` закрывает предыдущую установку, считает напечатанные страницы,
-  ставит новый картридж.
-- **Автозапись замен**: если SNMP-уровень расходника резко вырос
-  (≥ `PRINTERWATCH_REPLACE_JUMP`, по умолчанию 25 п.п.), сервис сам
-  закрывает старую установку, открывает новую с текущим счётчиком и
-  списывает 1 шт. со склада (`PRINTERWATCH_AUTO_STOCK=1`). Если картриджи
-  у вас заправляют, а не меняют — выключите авто-списание, и в событии
-  будет только подсказка `/stock remove`.
-- Для принтеров, не отдающих уровень тонера по SNMP (часть HP), остаток
-  оценивается по `yield_pages` и счётчику страниц.
-- USB-принтеры (`connection: usb`) не опрашиваются. После
-  `printerwatch pages <имя> <страниц>` сервис запоминает базовый счётчик и
-  показывает оценку остатка по установленному картриджу.
-- При `init` из YAML создаются записи «уже установленных» картриджей без
-  списания склада. Это стартовая точка учёта; дальше замены оформляйте через
-  `replace`, чтобы считались страницы и движение склада.
-- Для USB-принтеров без сети счётчик вносится вручную (можно из Telegram:
-  `/pages USB-01 5500`); после этого оценка остатка появляется в статусе,
-  `/supplies` и на веб-странице.
+- `stock add` — receipt; `stock remove` — write-off; `stock set` — stocktake;
+  `stock min` — minimum stock for the "time to reorder" report.
+- The catalog from `cartridges.yaml` is imported once; re-running does not
+  overwrite stock or manual edits.
+- `install` assigns a cartridge to a printer, deducts 1 pcs from stock and
+  records the page counter. `--no-stock` skips the deduction (e.g. the cartridge
+  is already in the printer).
+- `replace` closes the previous install, counts pages printed and installs a new
+  cartridge.
+- **Auto-recording replacements**: when the SNMP supply level jumps up
+  (≥ `PRINTERWATCH_REPLACE_JUMP`, 25 p.p. by default), the service closes the
+  old install, opens a new one with the current counter and deducts 1 pcs from
+  stock (`PRINTERWATCH_AUTO_STOCK=1`). If your cartridges are refilled rather
+  than replaced, disable auto-stock and the alert will only suggest
+  `/stock remove`.
+- For printers that do not report toner over SNMP, the remaining yield is
+  estimated from `yield_pages` and the page counter.
+- USB printers (`connection: usb`) are not polled over the network. After
+  `printerwatch pages <name> <pages>` the service stores the base counter and
+  shows a page-based estimate for the installed cartridge.
+- On `init` the YAML creates "already installed" cartridge records without
+  deducting stock. This is the starting point; use `replace` afterwards so pages
+  and stock movements are tracked.
+- For USB printers without a network the counter can be entered manually (also
+  from Telegram: `/pages USB-01 5500`); the estimate then appears in status,
+  `/supplies` and on the web page.
 
-Установленные картриджи и остаток по страницам видны в `status`, `report` и на
-веб-странице.
+Installed cartridges and remaining page estimates are visible in `status`,
+`report` and on the web page.
 
-## Веб-страница
+## Web page
 
-По умолчанию `http://127.0.0.1:8090`. Включение и адрес:
+Default: `http://127.0.0.1:8090`. Enable/address:
 
 ```ini
 PRINTERWATCH_WEB=1
@@ -140,84 +143,84 @@ PRINTERWATCH_WEB_HOST=0.0.0.0
 PRINTERWATCH_WEB_PORT=8090
 ```
 
-Страница только для чтения, без авторизации. Не публикуйте её в интернет;
-доступ ограничивайте firewall/VPN.
+The page is read-only and has no authentication. Do not expose it to the
+internet; restrict access with a firewall/VPN.
 
-На странице склада есть кнопки **− / +** и **«Сохранить»**: остатки можно
-править прямо в браузере, изменения пишутся в историю склада. Правки разрешены
-только из приватной сети; при необходимости задайте `PRINTERWATCH_WEB_EDIT_TOKEN`
-— тогда страница дополнительно спросит токен.
+The stock tab has **− / +** buttons and **Save**: stock can be edited directly
+in the browser and changes are written to the stock history. Edits are allowed
+from private networks only; set `PRINTERWATCH_WEB_EDIT_TOKEN` if the page should
+also require a token.
 
-## Развёртывание на VM (systemd)
+## VM deployment (systemd)
 
-Фактически развёрнут на VM `10.1.1.235` (Ubuntu, сеть принтеров); на этой же VM
-работает Zabbix. Веб-страница: `http://10.1.1.235:8090`.
-Нужен исходящий доступ к принтерам по UDP/161 и к `api.telegram.org:443`.
+Deployed on VM `10.1.1.235` (Ubuntu, printer network); Zabbix runs on the same VM.
+Web page: `http://10.1.1.235:8090`.
+Outbound access to printers over UDP/161 and to `api.telegram.org:443` is
+required.
 
 ```bash
-# из корня репозитория на VM
+# from the repository root on the VM
 sudo bash deploy/install.sh
-sudo nano /etc/printerwatch/printerwatch.env   # токен и chat_id
+sudo nano /etc/printerwatch/printerwatch.env   # token and chat_id
 sudo systemctl restart printerwatch
 systemctl status printerwatch
 journalctl -u printerwatch -f
 ```
 
-Скрипт создаёт пользователя `printerwatch`, ставит пакет в venv, копирует
-конфиги в `/etc/printerwatch`, базу — в `/var/lib/printerwatch`, включает
-systemd-юнит. Повторный запуск обновляет код, не трогая конфиги и базу.
+The script creates the `printerwatch` user, installs the package into a venv,
+copies configs to `/etc/printerwatch`, the database to
+`/var/lib/printerwatch` and enables the systemd unit. Re-running updates the
+code without touching configs or the database.
 
-### Новая VM на ProxMox — чек-лист
+### New Proxmox VM checklist
 
-- Ubuntu 22.04/24.04 LTS, 1–2 vCPU, 1 ГБ RAM, 10 ГБ диска.
-- Статический IP в сети принтеров: фактически `10.1.1.235/24`, шлюз `10.1.1.1`,
+- Ubuntu 22.04/24.04 LTS, 1–2 vCPU, 1 GB RAM, 10 GB disk.
+- Static IP in the printer network: currently `10.1.1.235/24`, gateway `10.1.1.1`,
   DNS `10.1.1.5`.
-- Разрешить исходящие: UDP/161 к `10.1.1.0/24`, TCP/443 к `api.telegram.org`.
-- Открыть TCP/8090 только для админской подсети (или не открывать, если
-  достаточно CLI/Telegram).
-- Проверить, что с VM виден SNMP:
+- Allow outbound: UDP/161 to `10.1.1.0/24`, TCP/443 to `api.telegram.org`.
+- Open TCP/8090 only for the admin subnet (or not at all if CLI/Telegram is
+  enough).
+- Verify SNMP visibility from the VM:
   `/opt/printerwatch/.venv/bin/python -m printerwatch discover --subnet 10.1.1.0/24`
-- Заполнить имя/место: `printerwatch printer 10.1.1.67 --name ... --location ...`
-  (или отредактировать `/etc/printerwatch/printers.yaml` **до** первого
+- Fill name/location: `printerwatch printer 10.1.1.67 --name ... --location ...`
+  (or edit `/etc/printerwatch/printers.yaml` **before** the first
   `install.sh`).
-- Закрепить адреса принтеров DHCP-резервированием, иначе IP будут меняться
-  и мониторинг «потеряет» устройства.
-- Настроить бэкап файла `/var/lib/printerwatch/printerwatch.db`:
+- Reserve printer addresses via DHCP, otherwise IPs change and monitoring loses
+  devices.
+- Set up backups of `/var/lib/printerwatch/printerwatch.db`:
   `/opt/printerwatch/.venv/bin/python -m printerwatch backup /backup/printerwatch-$(date +%F).db`
-  (безопасно на работающем сервисе).
+  (safe while the service is running).
 
-### Telegram: первый запуск без chat_id
+### Telegram: first run without chat_id
 
-Можно указать только `TELEGRAM_BOT_TOKEN`, оставив `TELEGRAM_CHAT_ID` пустым.
-Бот запустится и на команду `/start` ответит вашим `chat_id`; после этого
-впишите его в env и перезапустите сервис.
+You may set only `TELEGRAM_BOT_TOKEN` and leave `TELEGRAM_CHAT_ID` empty. The
+bot starts and replies with your `chat_id` to `/start`; put it into the env and
+restart.
 
-Пути в unit-файле: код `/opt/printerwatch`, конфиг `/etc/printerwatch`,
-данные `/var/lib/printerwatch`.
+Paths in the unit file: code `/opt/printerwatch`, config `/etc/printerwatch`,
+data `/var/lib/printerwatch`.
 
 ## Docker / docker-compose
 
 ```bash
-cp .env.example .env                      # токен Telegram и прочие настройки
+cp .env.example .env                      # Telegram token and other settings
 cp config/printers.example.yaml config/printers.yaml
 docker compose up -d --build
 docker compose logs -f printerwatch
 ```
 
-- образ собирается из `Dockerfile` (python:3.12-slim, непривилегированный
-  пользователь);
-- `config/` монтируется в `/config` только для чтения (реальный
-  `printers.yaml` в образ не попадает — он в `.dockerignore`);
-- база лежит в томе `printerwatch-data` (`/data`);
-- при старте контейнер идемпотентно запускает `printerwatch init`;
-- порт `8090` проброшен только на `127.0.0.1`; для доступа с других машин
-  поставьте перед ним reverse-proxy (nginx/caddy);
-- для опроса принтеров контейнеру нужен доступ к ним по UDP/161 и, для
-  уровней HP, по TCP/80.
+- the image is built from `Dockerfile` (python:3.12-slim, non-root user);
+- `config/` is mounted into `/config` read-only (the real `printers.yaml` never
+  goes into the image — it is in `.dockerignore`);
+- the database lives in the `printerwatch-data` volume (`/data`);
+- on start the container runs `printerwatch init` idempotently;
+- port `8090` is published on `127.0.0.1` only; put a reverse proxy
+  (nginx/caddy) in front for remote access;
+- the container needs UDP/161 to poll printers and TCP/80 for HP levels.
 
 ## SNMPv3 (authPriv)
 
-Помимо v1/v2c поддерживается SNMPv3 (USM). Параметры задаются на принтер в
+Along with v1/v2c, SNMPv3 (USM) is supported. Per-printer settings in
 `printers.yaml`:
 
 ```yaml
@@ -233,96 +236,171 @@ printers:
     snmp_priv_pass: "priv-password-8+"
 ```
 
-После правки конфига выполните `printerwatch init` (перезапуск сервиса
-подхватит параметры из БД). Автообнаружение (`discover`) по-прежнему ходит
-только по v2c community.
+After editing the config run `printerwatch init` (a service restart picks the
+parameters up from the database). Discovery (`discover`) still uses v2c
+community only.
 
-## Уровни тонера HP (LEDM / EWS)
+## HP toner levels (LEDM / EWS)
 
-Стандартный Printer MIB у части HP отдаёт `prtMarkerSuppliesLevel = -2`
-(«неизвестно»). Тогда printerwatch (если включено `PRINTERWATCH_HP_WEB=1`,
-по умолчанию) запрашивает веб-сервер принтера:
+The standard Printer MIB returns `prtMarkerSuppliesLevel = -2` ("unknown") on
+some HP models. In that case printerwatch (when `PRINTERWATCH_HP_WEB=1`, the
+default) asks the printer's web server:
 
-1. `GET /DevMgmt/ConsumableConfigDyn.xml` — новые LaserJet Pro/Enterprise
-   (M428, M404 и т.п.), элемент `ConsumablePercentageLevelRemaining`. У
-   заправленных/неоригинальных картриджей HP процент не публикует — уровень
-   останется «неизвестно» (это ограничение принтера);
-2. `GET /hp/device/supply_status.htm` (или `/hp/device/index.htm`) — старые
-   модели (P2055/P2035): ячейка вида `21%` в строке картриджа.
+1. `GET /DevMgmt/ConsumableConfigDyn.xml` — newer LaserJet Pro/Enterprise
+   (M428, M404, etc.), element `ConsumablePercentageLevelRemaining`. For
+   refilled/non-genuine cartridges HP does not publish a percentage, so the
+   level stays "unknown" (a printer limitation);
+2. `GET /hp/device/supply_status.htm` (or `/hp/device/index.htm`) — legacy
+   models (P2055/P2035): a `21%` cell in the cartridge row.
 
-Сетевой доступ к принтерам по HTTP должен быть разрешён. Отключить —
+Network HTTP access to printers must be allowed. Disable with
 `PRINTERWATCH_HP_WEB=0`.
 
-## Архитектура
+## Architecture
 
 ```text
-раз в N минут
-  SNMP GET/WALK ──> SQLite ──> Telegram (события, сводка)
+every N minutes
+  SNMP GET/WALK ──> SQLite ──> Telegram (alerts, digest)
                       │
-                      ├──> встроенная web-страница :8090
-                      └──> CLI-отчёты
-Telegram bot (long polling) ──> команды /status /stock /install /thread ...
+                      ├──> built-in web page :8090
+                      └──> CLI reports
+Telegram bot (long polling) ──> commands /status /stock /install /thread ...
 ```
 
-Один процесс `python -m printerwatch run` содержит опросчик, диспетчер
-уведомлений, Telegram-бота и HTTP-сервер.
+A single `python -m printerwatch run` process contains the poller, notification
+dispatcher, Telegram bot and HTTP server.
 
-## USB-принтеры: Windows-агент
+## USB printers: Windows agent
 
-`deploy/win-agent/` — маленький агент для ПК, к которым подключены
-USB-принтеры (подробности в `deploy/win-agent/README.md`):
+`deploy/win-agent/` is a small agent for PCs with USB printers attached (see
+`deploy/win-agent/README.md`):
 
-1. Включите журнал печати (один раз, админ):
+1. Enable the print service log (one-off, admin):
    `wevtutil sl Microsoft-Windows-PrintService/Operational /e:true`
-2. Настройте `agent.json`: имя очереди Windows → имя/IP принтера в printerwatch.
-3. `python agent.py` — проверка; `python install-task.py` — задача Планировщика
-   (запуск каждую минуту).
+2. Configure `agent.json`: Windows queue name → printer name/IP in printerwatch.
+3. `python agent.py` — check; `python install-task.py` — Scheduled Task
+   (runs every minute).
 
-Агент читает события печати (Event ID 307, «напечатано N страниц»), копит
-абсолютный счётчик и отправляет в `POST /api/ingest` (права как у веб-страницы:
-приватная сеть и/или `PRINTERWATCH_WEB_EDIT_TOKEN`). Статусы очередей
-(«Нет бумаги», «Замятие» и т.п.) прикладываются по расписанию
-`status_interval`. После этого у USB-принтеров работают страницы, статусы и
-оценка остатка картриджа — как у сетевых.
+The agent reads print events (Event ID 307, "printed N pages"), accumulates an
+absolute counter and posts it to `POST /api/ingest` (same permissions as the web
+page: private network and/or `PRINTERWATCH_WEB_EDIT_TOKEN`). Queue statuses
+("Out of paper", "Jammed", etc.) are attached every `status_interval` seconds.
+USB printers then get pages, statuses and a cartridge estimate just like
+network ones.
 
-## Zabbix-интеграция
+## Zabbix integration
 
-printerwatch может отправлять метрики принтеров в Zabbix через **trapper**
-(протокол zabbix-sender, чистый Python, TCP:10051):
+printerwatch pushes printer metrics to Zabbix via **trapper** items
+(zabbix-sender protocol, pure Python, TCP:10051) after every poll and after
+receiving data from the Windows agent for USB printers.
 
-1. Задайте `PRINTERWATCH_ZABBIX=10.1.1.235:10051` в env (Zabbix на той же VM).
-2. Создайте хосты принтеров в Zabbix (items-трапперы + триггеры) из БД
-   printerwatch — готовым скриптом:
+The technical host name in Zabbix is the printer's `ip` field: an IP address
+for network printers, or a code like `USB-03` for USB printers. The visible
+host name is the printer name.
+
+Metrics on each printer host:
+
+| Key | Value |
+| --- | --- |
+| `printerwatch.online` | 1 — the network printer answers over SNMP or agent data arrives for a USB printer; 0 — otherwise |
+| `printerwatch.status` | 0 — unavailable/offline, 1 — OK (idle), 2 — printing, 3 — warning or no SNMP response, 4 — error |
+| `printerwatch.pages` | page counter |
+| `printerwatch.uptime` | uptime in seconds (network printers, from sysUpTime) |
+| `printerwatch.alerts` | number of active Printer MIB alerts (network printers) |
+| `printerwatch.last_poll` | unix time of the last snapshot |
+| `printerwatch.supply_low` | 1 if a supply (toner, ink, drum, developer) is ≤ `PRINTERWATCH_LOW_WARN` |
+| `printerwatch.toner[<color>]` | percentage: `black`, `cyan`, `magenta`, `yellow`, `drum`, `developer`; for mono printers without a color the key is normalized to `toner[black]` |
+
+On the summary host `printerwatch`:
+
+| Key | Value |
+| --- | --- |
+| `printerwatch.printers_total` | total printers |
+| `printerwatch.printers_online` | online printers |
+| `printerwatch.low_supplies` | supplies with a low level |
+| `printerwatch.events_open` | open alerts |
+| `printerwatch.stock_low` | cartridge models that should be ordered |
+
+Setup:
+
+1. Set `PRINTERWATCH_ZABBIX=10.1.1.235:10051` in env (Zabbix runs on the same VM).
+2. Create or update hosts, items and triggers from the printerwatch database:
    ```bash
    ZABBIX_PASSWORD=... python3 deploy/zabbix_sync.py
    ```
-3. Метрики поедут после каждого опроса:
-   `printerwatch.online`, `printerwatch.pages`, `printerwatch.toner[<цвет>]`,
-   `printerwatch.supply_low` (host = IP принтера).
+   The script is idempotent: it creates missing objects, updates and renames
+   changed ones, and removes stale ones (for example, the old
+   `toner[unknown]`). Re-running it is safe.
 
-SNMP-хосты сети (коммутаторы, MikroTik) добавляются скриптом
-`deploy/zabbix_snmp_hosts.py` с шаблонами «Generic by SNMP» и т.п.
+The script creates the `Printers` group, one host per printer (network and
+USB), the summary host `printerwatch` and these triggers:
 
-## Ограничения
+- "Принтер <name> (<ip>) офлайн" — `last(/<host>/printerwatch.online)=0`, Average;
+- "Нет данных от <name> 20 минут" — `nodata(/<host>/printerwatch.online,20m)=1`, Warning
+  (not created for USB hosts that have never received agent data);
+- "Расходник (<color>) на <name> заканчивается" — `last(/<host>/printerwatch.toner[<color>])<15`, Warning;
+- "Расходник (<color>) на <name> критичен" — `<5`, High;
+- "Пора заказывать картриджи" on the summary host — `last(/printerwatch/printerwatch.stock_low)>0`, Warning.
 
-- Некоторые принтеры (отдельные Kyocera, старые HP, заправленные картриджи HP)
-  не отдают уровень тонера ни по стандартному Printer MIB, ни через веб-сервер.
-  Для них работает учёт по установленному картриджу и счётчику страниц.
-- SNMP должен быть разрешён на принтерах (обычно community `public`).
-  Поддерживаются v1/v2c и SNMPv3 (USM, authPriv/authNoPriv/noAuthNoPriv);
-  автообнаружение работает только по v2c.
-- Не используйте один и тот же Telegram-бот для другого polling-сервиса:
-  `getUpdates` может читать только один процесс.
-- Коды событий у Kyocera частично vendor-specific; сервис реагирует на
-  стандартные коды и не считает `powerUp`/`powerDown` проблемами.
-- Для сканирования подсети нужен доступ к UDP/161 всех адресов.
+On the VM, synchronization is driven by `printerwatch-zabbix-sync.timer`
+(daily at ~03:30, `Persistent=true`); the unit
+`printerwatch-zabbix-sync.service` runs
+`/opt/printerwatch/.venv/bin/python /opt/printerwatch/deploy/zabbix_sync.py`
+with `EnvironmentFile=/etc/printerwatch/printerwatch.env` and
+`/etc/printerwatch/zabbix.env` (`ZABBIX_URL` defaults to
+`http://127.0.0.1:8081/api_jsonrpc.php`, `ZABBIX_USER=Admin`,
+`ZABBIX_PASSWORD=...`; the file is `root:root`, mode 600; see
+`deploy/zabbix.env.example`). Manual run and logs:
 
-## Разработка
+```bash
+sudo systemctl start printerwatch-zabbix-sync.service
+journalctl -u printerwatch-zabbix-sync
+```
+
+Network SNMP hosts (switches, MikroTik) are added by
+`deploy/zabbix_snmp_hosts.py` using "Generic by SNMP" templates etc.
+
+The web page can be embedded into a Zabbix dashboard as a URL widget: enable
+`?embed=1` mode and a same-origin nginx proxy at `/printerwatch/`.
+
+## Backups
+
+Every day at 03:00 (timer `printerwatch-backup.timer`, `Persistent=true`,
+random delay up to 5 min) the script `/opt/printerwatch/deploy/backup.sh`
+creates two archives in `/var/backups/printerwatch`:
+`printerwatch-YYYY-MM-DD.db.gz` (SQLite via `python -m printerwatch backup`,
+safe on a running service) and `zabbix-YYYY-MM-DD.sql.gz`
+(`sudo -u postgres pg_dump zabbix | gzip`). Backups of each kind are kept for
+14 days, file mode `640 root:printerwatch`.
+
+Check: `systemctl list-timers printerwatch-backup.timer`,
+`systemctl status printerwatch-backup.service`,
+`journalctl -u printerwatch-backup.service -n 50 --no-pager`; manual run:
+`sudo systemctl start printerwatch-backup.service`. The directory and retention
+can be overridden with `BACKUP_DIR` and `RETENTION_DAYS` when running the
+script manually.
+
+## Limitations
+
+- Some printers (certain Kyocera models, old HP models, refilled HP cartridges)
+  report toner level neither via the standard Printer MIB nor via the web
+  server. For them the estimate is based on the installed cartridge and page
+  counter.
+- SNMP must be enabled on printers (usually community `public`). v1/v2c and
+  SNMPv3 (USM, authPriv/authNoPriv/noAuthNoPriv) are supported; discovery works
+  over v2c only.
+- Do not reuse the same Telegram bot for another polling service: `getUpdates`
+  can be read by one process only.
+- Kyocera alert codes are partially vendor-specific; the service reacts to
+  standard codes and does not treat `powerUp`/`powerDown` as problems.
+- Subnet scanning requires UDP/161 access to all addresses.
+
+## Development
 
 ```powershell
 .\.venv\Scripts\python -m unittest discover -s tests -v
 ```
 
-Тесты также запускаются через `pytest`; линтер — `ruff check printerwatch tests`.
+Tests also run with `pytest`; linter — `ruff check printerwatch tests`.
 
-Лицензия: MIT (см. `LICENSE`).
+License: MIT (see `LICENSE`).

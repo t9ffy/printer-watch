@@ -1,0 +1,11 @@
+[Unit]
+Description=printerwatch: sync hosts/items/triggers to Zabbix
+After=network-online.target zabbix-server.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/printerwatch/printerwatch.env
+EnvironmentFile=/etc/printerwatch/zabbix.env
+ExecStart=/opt/printerwatch/.venv/bin/python /opt/printerwatch/deploy/zabbix_sync.py

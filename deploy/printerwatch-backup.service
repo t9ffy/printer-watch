@@ -1,0 +1,16 @@
+[Unit]
+Description=printerwatch — резервное копирование SQLite и Zabbix PostgreSQL
+Documentation=file:///opt/printerwatch/deploy/backup.sh
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/printerwatch
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/bash /opt/printerwatch/deploy/backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

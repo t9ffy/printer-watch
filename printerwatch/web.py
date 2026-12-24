@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import db, ingest, inventory, report
+from . import zabbix
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -156,6 +157,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": str(exc)})
             return
         result = ingest.ingest_reports(self.settings, reports)
+        zabbix.push_status_blocking(self.settings)
         self._send_json(200, result)
 
     def _post_stock(self) -> None:
@@ -180,6 +182,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with db.session(self.settings) as conn:
                 inventory.set_stock_many(conn, items, note="веб-страница")
+            zabbix.push_status_blocking(self.settings)
         except inventory.InventoryError as exc:
             self._send_json(400, {"error": str(exc)})
             return
