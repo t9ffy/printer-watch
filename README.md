@@ -218,6 +218,38 @@ docker compose logs -f printerwatch
   (nginx/caddy) in front for remote access;
 - the container needs UDP/161 to poll printers and TCP/80 for HP levels.
 
+### Existing VM: container instead of systemd
+
+If printerwatch was already installed on a VM by `deploy/install.sh` (code in
+`/opt/printerwatch`, configs in `/etc/printerwatch`, database in
+`/var/lib/printerwatch`), it can run in a container without copying data. Use
+`deploy/docker-compose.vm.example.yml` as the compose file in a separate project
+directory (for example `/srv/printerwatch`):
+
+```bash
+sudo systemctl disable --now printerwatch.service
+sudo mkdir -p /srv/printerwatch
+sudo cp deploy/docker-compose.vm.example.yml /srv/printerwatch/docker-compose.yml
+# check user: "UID:GID" matches `id -u printerwatch`:`id -g printerwatch`
+cd /srv/printerwatch
+sudo docker compose up -d --build
+sudo docker compose ps
+sudo docker compose logs -f printerwatch
+```
+
+- `network_mode: host` keeps the same network layout: web UI on `:8090` and the
+  Zabbix trapper at `127.0.0.1:10051`, with no port publishing;
+- `user` is the host `printerwatch` UID:GID, and the existing files are bind
+  mounted (`/var/lib/printerwatch:/data`,
+  `/etc/printerwatch/printers.yaml:/config/printers.yaml:ro`, ...);
+- environment comes from `/etc/printerwatch/printerwatch.env`; compose only
+  overrides DB/config paths inside the container;
+- host one-shot timers (`printerwatch-backup.timer`,
+  `printerwatch-zabbix-sync.timer`) continue to work with the same files; keep
+  `printerwatch.service` disabled so only one poller runs;
+- update: sync code to `/opt/printerwatch` and run
+  `sudo docker compose up -d --build` again.
+
 ## SNMPv3 (authPriv)
 
 Along with v1/v2c, SNMPv3 (USM) is supported. Per-printer settings in

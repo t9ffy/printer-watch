@@ -1,0 +1,33 @@
+# Пример запуска printerwatch в Docker на VM, где уже есть systemd-установка:
+# код в /opt/printerwatch, конфиги в /etc/printerwatch, БД в /var/lib/printerwatch.
+#
+# Отличия от корневого docker-compose.yml:
+# - network_mode: host — web на :8090 и Zabbix trapper 127.0.0.1:10051 работают
+#   так же, как при systemd (и доступен прежний URL http://<IP>:8090);
+# - user = UID:GID пользователя printerwatch на хосте, чтобы bind-mount БД
+#   (/var/lib/printerwatch) остался доступен контейнеру и бэкапам на хосте;
+# - конфиги и БД монтируются из существующих путей (данные не копируются).
+#
+# Порядок переезда:
+#   sudo systemctl disable --now printerwatch.service
+#   sudo docker compose -f docker-compose.vm.yml up -d --build
+#   (таймеры backup/zabbix-sync на хосте продолжают работать с теми же путями).
+services:
+  printerwatch:
+    image: printerwatch:latest
+    build: /opt/printerwatch
+    container_name: printerwatch
+    restart: unless-stopped
+    network_mode: host
+    # id -u printerwatch : id -g printerwatch (в этой VM — 999:988)
+    user: "999:988"
+    env_file:
+      - /etc/printerwatch/printerwatch.env
+    environment:
+      PRINTERWATCH_DB: /data/printerwatch.db
+      PRINTERWATCH_PRINTERS: /config/printers.yaml
+      PRINTERWATCH_CARTRIDGES: /config/cartridges.yaml
+    volumes:
+      - /var/lib/printerwatch:/data
+      - /etc/printerwatch/printers.yaml:/config/printers.yaml:ro
+      - /etc/printerwatch/cartridges.yaml:/config/cartridges.yaml:ro
