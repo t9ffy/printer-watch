@@ -12,3 +12,18 @@ printers:
     name: hp-m428fdw-66
     model: HP LaserJet Pro MFP M428fdw
     location: "1 этаж, ресепшн"
+  # Пример SNMPv3 (USM): версия 3, пользователь и пароли.
+  # sec_level: noAuthNoPriv | authNoPriv | authPriv
+  # auth_proto: md5 | sha | sha224 | sha256 | sha384 | sha512
+  # priv_proto: des | 3des | aes | aes192 | aes256
+  - ip: 10.1.1.90
+    name: printer-snmpv3
+    model: Network printer
+    location: "Серверная"
+    snmp_version: "3"
+    snmp_user: printerwatch
+    snmp_sec_level: authPriv
+    snmp_auth_proto: sha
+    snmp_auth_pass: "auth-password-8+"
+    snmp_priv_proto: aes
+    snmp_priv_pass: "priv-password-8+"

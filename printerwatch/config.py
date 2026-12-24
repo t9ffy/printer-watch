@@ -74,6 +74,7 @@ class Settings:
     snmp_timeout: float = 3.0
     snmp_retries: int = 1
     snmp_community: str = "public"
+    hp_web: bool = True
     retention_days: int = 180
     telegram_token: str = ""
     telegram_chat_id: str = ""
@@ -115,6 +116,7 @@ class Settings:
             snmp_timeout=max(0.5, _env_float("PRINTERWATCH_SNMP_TIMEOUT", 3.0)),
             snmp_retries=max(0, _env_int("PRINTERWATCH_SNMP_RETRIES", 1)),
             snmp_community=_env("PRINTERWATCH_SNMP_COMMUNITY", "public"),
+            hp_web=_env_bool("PRINTERWATCH_HP_WEB", True),
             retention_days=max(1, _env_int("PRINTERWATCH_RETENTION_DAYS", 180)),
             telegram_token=_env("TELEGRAM_BOT_TOKEN"),
             telegram_chat_id=_env("TELEGRAM_CHAT_ID"),

@@ -15,7 +15,19 @@ from pysnmp.hlapi.v3arch.asyncio import (
     ObjectType,
     SnmpEngine,
     UdpTransportTarget,
+    UsmUserData,
     get_cmd,
+    usm3DESEDEPrivProtocol,
+    usmAesCfb128Protocol,
+    usmAesCfb192Protocol,
+    usmAesCfb256Protocol,
+    usmDESPrivProtocol,
+    usmHMAC128SHA224AuthProtocol,
+    usmHMAC192SHA256AuthProtocol,
+    usmHMAC256SHA384AuthProtocol,
+    usmHMAC384SHA512AuthProtocol,
+    usmHMACMD5AuthProtocol,
+    usmHMACSHAAuthProtocol,
     walk_cmd,
 )
 
@@ -112,6 +124,96 @@ STATUS_DEVICE = {
 
 class SnmpError(RuntimeError):
     pass
+
+
+AUTH_PROTOCOLS = {
+    "md5": usmHMACMD5AuthProtocol,
+    "sha": usmHMACSHAAuthProtocol,
+    "sha1": usmHMACSHAAuthProtocol,
+    "sha224": usmHMAC128SHA224AuthProtocol,
+    "sha256": usmHMAC192SHA256AuthProtocol,
+    "sha384": usmHMAC256SHA384AuthProtocol,
+    "sha512": usmHMAC384SHA512AuthProtocol,
+}
+
+PRIV_PROTOCOLS = {
+    "des": usmDESPrivProtocol,
+    "3des": usm3DESEDEPrivProtocol,
+    "aes": usmAesCfb128Protocol,
+    "aes128": usmAesCfb128Protocol,
+    "aes192": usmAesCfb192Protocol,
+    "aes256": usmAesCfb256Protocol,
+}
+
+
+@dataclass(slots=True)
+class SnmpAuth:
+    """Параметры доступа к принтеру: v1/v2c (community) или v3 (USM)."""
+
+    version: str = "2c"
+    community: str = "public"
+    user: str = ""
+    sec_level: str = "authPriv"
+    auth_proto: str = "sha"
+    auth_pass: str = ""
+    priv_proto: str = "aes"
+    priv_pass: str = ""
+
+    @classmethod
+    def from_printer(cls, printer: dict[str, Any], settings: Settings) -> SnmpAuth:
+        raw_version = str(printer.get("snmp_version") or "2c").strip().lower()
+        if raw_version in ("3", "v3"):
+            version = "3"
+        elif raw_version in ("1", "v1"):
+            version = "1"
+        else:
+            version = "2c"
+        return cls(
+            version=version,
+            community=str(printer.get("community") or settings.snmp_community),
+            user=str(printer.get("snmp_user") or ""),
+            sec_level=str(printer.get("snmp_sec_level") or "authPriv"),
+            auth_proto=str(printer.get("snmp_auth_proto") or "sha"),
+            auth_pass=str(printer.get("snmp_auth_pass") or ""),
+            priv_proto=str(printer.get("snmp_priv_proto") or "aes"),
+            priv_pass=str(printer.get("snmp_priv_pass") or ""),
+        )
+
+    def auth_data(self) -> Any:
+        if self.version != "3":
+            return CommunityData(self.community, mpModel=0 if self.version == "1" else 1)
+        if not self.user:
+            raise SnmpError("SNMPv3: не задан пользователь (snmp_user)")
+        level = self.sec_level.strip().lower().replace("_", "").replace("-", "")
+        if level not in ("noauthnopriv", "authnopriv", "authpriv"):
+            raise SnmpError(f"SNMPv3: неизвестный security level {self.sec_level!r}")
+        auth_key: str | None = None
+        priv_key: str | None = None
+        auth_proto = None
+        priv_proto = None
+        if level in ("authpriv", "authnopriv"):
+            if not self.auth_pass:
+                raise SnmpError("SNMPv3: не задан пароль авторизации (snmp_auth_pass)")
+            proto = self.auth_proto.strip().lower()
+            auth_proto = AUTH_PROTOCOLS.get(proto)
+            if auth_proto is None:
+                raise SnmpError(f"SNMPv3: неизвестный протокол авторизации {proto!r}")
+            auth_key = self.auth_pass
+        if level == "authpriv":
+            if not self.priv_pass:
+                raise SnmpError("SNMPv3: не задан пароль шифрования (snmp_priv_pass)")
+            proto = self.priv_proto.strip().lower()
+            priv_proto = PRIV_PROTOCOLS.get(proto)
+            if priv_proto is None:
+                raise SnmpError(f"SNMPv3: неизвестный протокол шифрования {proto!r}")
+            priv_key = self.priv_pass
+        return UsmUserData(
+            self.user,
+            authKey=auth_key,
+            privKey=priv_key,
+            authProtocol=auth_proto,
+            privProtocol=priv_proto,
+        )
 
 
 @dataclass(slots=True)
@@ -352,13 +454,10 @@ class SnmpClient:
 
     async def collect(self, printer: dict[str, Any]) -> Snapshot:
         ip = str(printer["ip"])
-        community = str(printer["community"] or self.settings.snmp_community)
-        version = 0 if str(printer["snmp_version"]).strip() == "1" else 1
+        creds = SnmpAuth.from_printer(printer, self.settings)
         snap = Snapshot(ip=ip)
         try:
-            values = await self._get_many(
-                ip, community, version, list(SCALARS.values())
-            )
+            values = await self._get_many(ip, creds, list(SCALARS.values()))
         except SnmpError as exc:
             snap.error = str(exc)
             return snap
@@ -379,16 +478,14 @@ class SnmpClient:
 
         # Старые принтеры (HP P2055) теряют часть ответов, если слать много
         # walk-запросов одновременно, поэтому таблицы обходим последовательно.
-        descriptions = await self._safe_walk(ip, community, version, OID_SUPPLY_DESC)
-        types = await self._safe_walk(ip, community, version, OID_SUPPLY_TYPE)
-        maxes = await self._safe_walk(ip, community, version, OID_SUPPLY_MAX)
-        levels = await self._safe_walk(ip, community, version, OID_SUPPLY_LEVEL)
-        severities = await self._safe_walk(ip, community, version, OID_ALERT_SEVERITY)
-        groups = await self._safe_walk(ip, community, version, OID_ALERT_GROUP)
-        codes = await self._safe_walk(ip, community, version, OID_ALERT_CODE)
-        alert_descriptions = await self._safe_walk(
-            ip, community, version, OID_ALERT_DESCRIPTION
-        )
+        descriptions = await self._safe_walk(ip, creds, OID_SUPPLY_DESC)
+        types = await self._safe_walk(ip, creds, OID_SUPPLY_TYPE)
+        maxes = await self._safe_walk(ip, creds, OID_SUPPLY_MAX)
+        levels = await self._safe_walk(ip, creds, OID_SUPPLY_LEVEL)
+        severities = await self._safe_walk(ip, creds, OID_ALERT_SEVERITY)
+        groups = await self._safe_walk(ip, creds, OID_ALERT_GROUP)
+        codes = await self._safe_walk(ip, creds, OID_ALERT_CODE)
+        alert_descriptions = await self._safe_walk(ip, creds, OID_ALERT_DESCRIPTION)
         times: dict[str, Any] = {}
 
         snap.supplies = build_supplies(
@@ -399,6 +496,8 @@ class SnmpClient:
             self.settings.low_warn,
             self.settings.low_crit,
         )
+        if self.settings.hp_web:
+            await self._augment_hp_levels(snap)
         snap.alerts = build_alerts(severities, groups, codes, alert_descriptions, times)
         snap.snmp_ok = True
         snap.online = True
@@ -409,13 +508,34 @@ class SnmpClient:
             snap.status = "Не принтер (нет Printer MIB)"
         return snap
 
+    async def _augment_hp_levels(self, snap: Snapshot) -> None:
+        """Добрать проценты тонера у HP через веб-сервер принтера (LEDM/EWS)."""
+        from . import hpweb
+
+        toner = [s for s in snap.supplies if s.kind in ("toner", "ink")]
+        if not toner or all(s.percent is not None for s in toner):
+            return
+        if not hpweb.looks_like_hp(snap.sys_descr, snap.model):
+            return
+        timeout = min(2.5, max(0.5, self.settings.snmp_timeout))
+        try:
+            hp_levels = await hpweb.fetch_levels(snap.ip, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("HP web %s: %s", snap.ip, exc)
+            return
+        if hp_levels:
+            changed = hpweb.apply_levels(
+                snap.supplies, hp_levels, self.settings.low_warn, self.settings.low_crit
+            )
+            if changed:
+                log.debug("HP web %s: обновлено уровней: %s", snap.ip, changed)
+
     async def get_probe(self, ip: str, community: str = "public") -> dict[str, Any]:
         """Быстрая проверка: вернуть sysDescr/модель/серийник/счётчик или пусто."""
         try:
             values = await self._get_many(
                 ip,
-                community,
-                1,
+                SnmpAuth(version="2c", community=community),
                 [
                     OID_SYS_DESCR,
                     OID_SYS_NAME,
@@ -439,8 +559,7 @@ class SnmpClient:
     async def _get_many(
         self,
         ip: str,
-        community: str,
-        version: int,
+        creds: SnmpAuth,
         oids: list[str],
         timeout: float | None = None,
         retries: int | None = None,
@@ -450,7 +569,7 @@ class SnmpClient:
             timeout=timeout if timeout is not None else self.settings.snmp_timeout,
             retries=retries if retries is not None else self.settings.snmp_retries,
         )
-        auth = CommunityData(community, mpModel=version)
+        auth = creds.auth_data()
         try:
             error_indication, error_status, _, var_binds = await get_cmd(
                 self.engine,
@@ -472,7 +591,7 @@ class SnmpClient:
             for oid in oids:
                 try:
                     single = await self._get_many(
-                        ip, community, version, [oid], timeout=timeout, retries=retries
+                        ip, creds, [oid], timeout=timeout, retries=retries
                     )
                     results.append(single[0])
                 except SnmpError:
@@ -481,23 +600,23 @@ class SnmpClient:
         return [vb[1] for vb in var_binds]
 
     async def _safe_walk(
-        self, ip: str, community: str, version: int, oid: str
+        self, ip: str, creds: SnmpAuth, oid: str
     ) -> dict[str, Any]:
         try:
-            return await self._walk(ip, community, version, oid)
+            return await self._walk(ip, creds, oid)
         except SnmpError as exc:
             log.debug("SNMP walk %s на %s: %s", oid, ip, exc)
             return {}
 
     async def _walk(
-        self, ip: str, community: str, version: int, oid: str
+        self, ip: str, creds: SnmpAuth, oid: str
     ) -> dict[str, Any]:
         target = await UdpTransportTarget.create(
             (ip, 161),
             timeout=self.settings.snmp_timeout,
             retries=self.settings.snmp_retries,
         )
-        auth = CommunityData(community, mpModel=version)
+        auth = creds.auth_data()
         result: dict[str, Any] = {}
         try:
             async for error_indication, error_status, _, var_binds in walk_cmd(

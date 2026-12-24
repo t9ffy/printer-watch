@@ -2,7 +2,9 @@
 
 Мониторинг сетевых принтеров с уведомлениями в Telegram и учётом расходников.
 
-Сервис опрашивает принтеры по SNMP (v2c), хранит историю в SQLite, следит за
+English version: [README.en.md](README.en.md).
+
+Сервис опрашивает принтеры по SNMP (v1/v2c/v3), хранит историю в SQLite, следит за
 доступностью, уровнями тонера и событиями принтера, ведёт склад картриджей и
 отправляет уведомления в Telegram.
 
@@ -13,6 +15,9 @@
   (счётчик страниц и статусы через `/api/ingest`);
 - статус: онлайн/офлайн, печать/ожидание/прогрев, счётчик страниц;
 - уровни тонера/чернил/барабана в процентах, с порогами 15% и 5%;
+- для HP, не отдающих уровень по стандартному MIB, процент берётся со
+  встроенного веб-сервера принтера (LEDM `ConsumableConfigDyn.xml` у новых
+  моделей и старая EWS `supply_status.htm` у P2055/P2035);
 - события Printer MIB: нет бумаги, замятие, открыта крышка, мало тонера,
   ресурс барабана, перегрев печки и т. п.;
 - уведомления в Telegram при смене состояния, с защитой от спама;
@@ -145,7 +150,8 @@ PRINTERWATCH_WEB_PORT=8090
 
 ## Развёртывание на VM (systemd)
 
-Рекомендуется отдельная VM в сети принтеров (например, 10.1.1.240).
+Фактически развёрнут на VM `10.1.1.235` (Ubuntu, сеть принтеров); на этой же VM
+работает Zabbix. Веб-страница: `http://10.1.1.235:8090`.
 Нужен исходящий доступ к принтерам по UDP/161 и к `api.telegram.org:443`.
 
 ```bash
@@ -164,7 +170,7 @@ systemd-юнит. Повторный запуск обновляет код, н�
 ### Новая VM на ProxMox — чек-лист
 
 - Ubuntu 22.04/24.04 LTS, 1–2 vCPU, 1 ГБ RAM, 10 ГБ диска.
-- Статический IP в сети принтеров, например `10.1.1.235/24`, шлюз `10.1.1.1`,
+- Статический IP в сети принтеров: фактически `10.1.1.235/24`, шлюз `10.1.1.1`,
   DNS `10.1.1.5`.
 - Разрешить исходящие: UDP/161 к `10.1.1.0/24`, TCP/443 к `api.telegram.org`.
 - Открыть TCP/8090 только для админской подсети (или не открывать, если
@@ -188,6 +194,64 @@ systemd-юнит. Повторный запуск обновляет код, н�
 
 Пути в unit-файле: код `/opt/printerwatch`, конфиг `/etc/printerwatch`,
 данные `/var/lib/printerwatch`.
+
+## Docker / docker-compose
+
+```bash
+cp .env.example .env                      # токен Telegram и прочие настройки
+cp config/printers.example.yaml config/printers.yaml
+docker compose up -d --build
+docker compose logs -f printerwatch
+```
+
+- образ собирается из `Dockerfile` (python:3.12-slim, непривилегированный
+  пользователь);
+- `config/` монтируется в `/config` только для чтения (реальный
+  `printers.yaml` в образ не попадает — он в `.dockerignore`);
+- база лежит в томе `printerwatch-data` (`/data`);
+- при старте контейнер идемпотентно запускает `printerwatch init`;
+- порт `8090` проброшен только на `127.0.0.1`; для доступа с других машин
+  поставьте перед ним reverse-proxy (nginx/caddy);
+- для опроса принтеров контейнеру нужен доступ к ним по UDP/161 и, для
+  уровней HP, по TCP/80.
+
+## SNMPv3 (authPriv)
+
+Помимо v1/v2c поддерживается SNMPv3 (USM). Параметры задаются на принтер в
+`printers.yaml`:
+
+```yaml
+printers:
+  - ip: 10.1.1.90
+    name: printer-snmpv3
+    snmp_version: "3"
+    snmp_user: printerwatch
+    snmp_sec_level: authPriv        # noAuthNoPriv | authNoPriv | authPriv
+    snmp_auth_proto: sha            # md5 | sha | sha224 | sha256 | sha384 | sha512
+    snmp_auth_pass: "auth-password-8+"
+    snmp_priv_proto: aes            # des | 3des | aes | aes192 | aes256
+    snmp_priv_pass: "priv-password-8+"
+```
+
+После правки конфига выполните `printerwatch init` (перезапуск сервиса
+подхватит параметры из БД). Автообнаружение (`discover`) по-прежнему ходит
+только по v2c community.
+
+## Уровни тонера HP (LEDM / EWS)
+
+Стандартный Printer MIB у части HP отдаёт `prtMarkerSuppliesLevel = -2`
+(«неизвестно»). Тогда printerwatch (если включено `PRINTERWATCH_HP_WEB=1`,
+по умолчанию) запрашивает веб-сервер принтера:
+
+1. `GET /DevMgmt/ConsumableConfigDyn.xml` — новые LaserJet Pro/Enterprise
+   (M428, M404 и т.п.), элемент `ConsumablePercentageLevelRemaining`. У
+   заправленных/неоригинальных картриджей HP процент не публикует — уровень
+   останется «неизвестно» (это ограничение принтера);
+2. `GET /hp/device/supply_status.htm` (или `/hp/device/index.htm`) — старые
+   модели (P2055/P2035): ячейка вида `21%` в строке картриджа.
+
+Сетевой доступ к принтерам по HTTP должен быть разрешён. Отключить —
+`PRINTERWATCH_HP_WEB=0`.
 
 ## Архитектура
 
@@ -226,7 +290,7 @@ USB-принтеры (подробности в `deploy/win-agent/README.md`):
 printerwatch может отправлять метрики принтеров в Zabbix через **trapper**
 (протокол zabbix-sender, чистый Python, TCP:10051):
 
-1. Задайте `PRINTERWATCH_ZABBIX=zabbix-host:10051` в env.
+1. Задайте `PRINTERWATCH_ZABBIX=10.1.1.235:10051` в env (Zabbix на той же VM).
 2. Создайте хосты принтеров в Zabbix (items-трапперы + триггеры) из БД
    printerwatch — готовым скриптом:
    ```bash
@@ -241,11 +305,12 @@ SNMP-хосты сети (коммутаторы, MikroTik) добавляютс
 
 ## Ограничения
 
-- Некоторые принтеры (HP P2055, HP M428, отдельные Kyocera) не отдают уровень
-  тонера по стандартному Printer MIB. Для них работает учёт по установленному
-  картриджу и счётчику страниц; при необходимости можно добавить private MIB.
+- Некоторые принтеры (отдельные Kyocera, старые HP, заправленные картриджи HP)
+  не отдают уровень тонера ни по стандартному Printer MIB, ни через веб-сервер.
+  Для них работает учёт по установленному картриджу и счётчику страниц.
 - SNMP должен быть разрешён на принтерах (обычно community `public`).
-  Поддерживаются v1/v2c; SNMP v3 пока нет.
+  Поддерживаются v1/v2c и SNMPv3 (USM, authPriv/authNoPriv/noAuthNoPriv);
+  автообнаружение работает только по v2c.
 - Не используйте один и тот же Telegram-бот для другого polling-сервиса:
   `getUpdates` может читать только один процесс.
 - Коды событий у Kyocera частично vendor-specific; сервис реагирует на
@@ -257,5 +322,7 @@ SNMP-хосты сети (коммутаторы, MikroTik) добавляютс
 ```powershell
 .\.venv\Scripts\python -m unittest discover -s tests -v
 ```
+
+Тесты также запускаются через `pytest`; линтер — `ruff check printerwatch tests`.
 
 Лицензия: MIT (см. `LICENSE`).
